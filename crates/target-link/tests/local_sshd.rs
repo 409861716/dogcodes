@@ -1076,7 +1076,10 @@ mod workspace_operations {
             .clone()
             .unwrap();
         core.register_browser_target(id, link.target());
-        let engine = core.browser_use(&task, json!({"type":"dependencies"})).await.unwrap();
+        let engine = core
+            .browser_use(&task, json!({"type":"dependencies"}))
+            .await
+            .unwrap();
         assert_eq!(engine["remote"], true);
         assert_eq!(engine["available"], true);
         assert!(engine["version"].as_str().is_some_and(|s| !s.is_empty()));

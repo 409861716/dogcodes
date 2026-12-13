@@ -90,8 +90,8 @@ fn serve(exe: &Path) -> Result<()> {
     let temporary = args.next().is_none_or(|arg| arg != "persistent");
     let root = exe.parent().unwrap();
     #[cfg(target_os = "macos")]
-    let root = root.parent().unwrap().join("Frameworks");
-    let engine = Engine::start(root.as_ref(), &cache, temporary)?;
+    let root = &root.parent().unwrap().join("Frameworks");
+    let engine = Engine::start(root, &cache, temporary)?;
     #[cfg(target_os = "macos")]
     // SAFETY: the application retains the panel until process exit.
     let handle = RawWindowHandle::AppKit(raw_window_handle::AppKitWindowHandle::new(
@@ -186,7 +186,10 @@ fn serve(exe: &Path) -> Result<()> {
                 ) != 0
             };
             #[cfg(not(target_os = "macos"))]
-            let visible = w > 0 && h > 0;
+            let visible = {
+                let _ = (x, y);
+                w > 0 && h > 0
+            };
             if rect != layout {
                 layout = rect;
                 view.layout(if cfg!(target_os = "macos") {

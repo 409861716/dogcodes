@@ -4,8 +4,10 @@ use anyhow::{Context, Result, ensure};
 use cef_dll_sys::*;
 use libloading::Library;
 use raw_window_handle::RawWindowHandle;
+#[cfg(unix)]
+use std::ffi::CString;
 use std::{
-    ffi::{CStr, CString, c_void},
+    ffi::{CStr, c_void},
     mem::{size_of, zeroed},
     path::{Path, PathBuf},
     ptr::null_mut,

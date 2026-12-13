@@ -1211,9 +1211,9 @@ impl TaskBrowser {
                     {
                         return Err("Invalid layout".into());
                     }
-                    return Ok(browser
+                    return browser
                         .call("DogCodes.layout", json!({"rect":rect,"owner":owner}))
-                        .await?);
+                        .await;
                 }
                 return Ok(json!({}));
             }
