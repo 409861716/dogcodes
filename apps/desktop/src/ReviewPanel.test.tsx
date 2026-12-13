@@ -43,7 +43,7 @@ const readyAnalysis = () => ({ bootstrap: vi.fn(async () => ({ installations: []
 it("includes the full loading surface in the first open render before effects run", () => {
   const html = renderToStaticMarkup(<ReviewDock open taskId="task" running={false} onClose={() => {}} api={api} />);
   expect(html).toContain('aria-label="正在加载工作区差异"');
-  expect(html).toContain('aria-label="关闭 Review"');
+  expect(html).toContain('aria-label="关闭侧栏"');
   expect(html).toContain('inert=""');
 });
 
@@ -584,7 +584,7 @@ it("keeps source and fork readers docked while routing operations to the viewed 
   expect(api.index).toHaveBeenLastCalledWith("fork", "fork-snapshot", "repo", "b", "stage");
   expect(viewed().querySelector<HTMLButtonElement>('[aria-label="切换查看的工作区"]')!.disabled).toBe(true);
   await act(async () => pending.resolve());
-  await click([...viewed().querySelectorAll("button")].find(button => button.textContent === "返回当前会话工作区")!);
+  await click(viewed().querySelector('.review-controls [aria-label="返回当前会话工作区"]')!);
   expect(viewed().querySelector(".review-file-body")).toBe(originalReader);
   expect(viewed().querySelector('.review-file-entry[aria-current="true"]')?.getAttribute("aria-label")).toBe("a");
   expect(onOpenConversation).not.toHaveBeenCalled();

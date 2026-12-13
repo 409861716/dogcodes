@@ -1,3 +1,6 @@
+import { WorkspaceContext, useWorkspaceStatus } from "./WorkspaceShell";
+import { useContext } from "react";
+import { WorkspaceControls } from "./WorkspaceControls";
 import { ReviewMutationRecovery } from "./ReviewMutationRecovery";
 import { keepReviewLease } from "./reviewLease";
 import { ReviewWorkspaceBrowser, type ReviewWorkspaceApi } from "./ReviewWorkspaceBrowser";
@@ -92,17 +95,20 @@ export interface ReviewPanelProps {
   workspaceNavigation?: boolean; workspaceApi?: ReviewWorkspaceApi; onOpenConversation?: (taskId: string) => void;
 }
 export function ReviewPanel(props: ReviewPanelProps) {
+  const shell = useContext(WorkspaceContext);
+  const [standaloneTab, setStandaloneTab] = useState<WorkspaceTab>(props.initialView?.tab ?? "changes");
   if (!props.workspaceNavigation) return <ReviewReader {...props}/>;
-  return <ReviewWorkspaceBrowser key={props.taskId} taskId={props.taskId} running={props.running} visible={props.visible}
+  const page = shell?.page;
+  return <ReviewWorkspaceBrowser page={page === "files" || page === "run" || page === "changes" ? page : standaloneTab} key={props.taskId} taskId={props.taskId} running={props.running} visible={props.visible}
     fileRequestId={props.fileRequestId} requestedPath={props.requestedPath} api={props.workspaceApi} onOpenConversation={props.onOpenConversation}>
     {target => <ReviewReader {...props} taskId={target.taskId} running={target.running} visible={target.visible}
-      animateEntrance={target.current && props.animateEntrance} workspaceHeader={target.header} onOperationBusyChange={target.onBusy} onWorkspaceChanged={target.onChanged}
+      animateEntrance={target.current && props.animateEntrance} workspaceHeader={target.header} onTabChange={shell ? undefined : setStandaloneTab} onOperationBusyChange={target.onBusy} onWorkspaceChanged={target.onChanged}
       onDetach={target.current ? props.onDetach : undefined} initialView={target.current ? props.initialView : undefined}
       requestedPath={target.current ? props.requestedPath : undefined} fileRequestId={target.current ? props.fileRequestId : undefined}/>}
   </ReviewWorkspaceBrowser>;
 }
-function ReviewReader({ taskId, remote = false, running, onClose, onEditProject, api = reviewClient, analysisClient, visible = true, animateEntrance = false, onDetach, standalone = false, initialView, requestedPath, fileRequestId, onOpenBrowser, onOpenPhone, requestedTab, workspaceHeader, onOperationBusyChange, onWorkspaceChanged }: ReviewPanelProps & {
-  workspaceHeader?: ReactNode; onOperationBusyChange?: (busy: boolean) => void; onWorkspaceChanged?: () => void;
+function ReviewReader({ taskId, remote = false, running, onClose, onEditProject, api = reviewClient, analysisClient, visible = true, animateEntrance = false, onDetach, standalone = false, initialView, requestedPath, fileRequestId, onOpenBrowser, onOpenPhone, requestedTab, workspaceHeader, onTabChange, onOperationBusyChange, onWorkspaceChanged }: ReviewPanelProps & {
+  workspaceHeader?: ReactNode; onTabChange?: (page: WorkspaceTab) => void; onOperationBusyChange?: (busy: boolean) => void; onWorkspaceChanged?: () => void;
 }) {
   const diffBody = useRef<HTMLDivElement>(null);
   const [expandedReviewTask, setExpandedReviewTask] = useState<string | null>(null);
@@ -112,7 +118,21 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
   const [revealDiff, setRevealDiff] = useState(requestedPath ? 1 : 0);
   const [runOpened, setRunOpened] = useState(initialView?.tab === "run");
   const [filesOpened, setFilesOpened] = useState(initialView?.tab === "files");
-  const [tab, setTab] = useState<WorkspaceTab>(requestedPath ? "changes" : initialView?.tab === "files" || initialView?.tab === "run" ? initialView.tab : "changes");
+  const shell = useContext(WorkspaceContext);
+  const [changesOpened, setChangesOpened] = useState(!shell);
+  const [cachedTab, setCachedTab] = useState<WorkspaceTab>(requestedPath ? "changes" : initialView?.tab === "files" || initialView?.tab === "run" ? initialView.tab : "changes");
+  const tab = shell && visible && shell.page !== "phone" && shell.page !== "browser" ? shell.page : cachedTab;
+  const setTab = (next: WorkspaceTab) => {
+    setCachedTab(next);
+    if (shell && visible) shell.select(next);
+  };
+  useLayoutEffect(() => {
+    if (!visible) return;
+    onTabChange?.(tab);
+    if (tab === "changes") setChangesOpened(true);
+    if (tab === "files") setFilesOpened(true);
+    if (tab === "run") setRunOpened(true);
+  }, [tab, visible, onTabChange]);
   useEffect(() => {
     if (requestedTab?.taskId !== taskId) return;
     setTab(requestedTab.tab);
@@ -147,6 +167,7 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
   const [fileError, setFileError] = useState("");
   const [split, setSplit] = useState(initialView?.split ?? false);
   const [changed, setChanged] = useState(false);
+  useWorkspaceStatus("changes", visible, error ? "error" : changed ? "active" : undefined, undefined, taskId);
   const [updateError, setUpdateError] = useState("");
   const [operationBusy, setOperationBusy] = useState(false);
   useEffect(() => { onOperationBusyChange?.(operationBusy); }, [operationBusy, onOperationBusyChange]);
@@ -202,12 +223,13 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
     if (wasRunning.current && !running && mode !== "committed") {
       // An open reader stays frozen until the user accepts the new version.
       // With no file open there is no reading position to disrupt.
-      if (selectionRef.current || !visible) setChanged(true);
+      if (selectionRef.current || !visible || tab !== "changes") setChanged(true);
       else setRevision(n => n + 1);
     }
     wasRunning.current = running;
-  }, [running, mode, visible]);
+  }, [running, mode, visible, tab]);
   useEffect(() => {
+    if (!changesOpened) return;
     const epoch = ++metadataEpoch.current;
     setCommits([]); setBranches([]); setHasMore(false); setMetadataError("");
     if (!queryRootId || !needsReference) { setHistoryBusy(false); return; }
@@ -220,7 +242,7 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
     }).catch(e => { if (metadataEpoch.current === epoch) setMetadataError(userFacingError(e, t(mode === "committed" ? "reviewPanel.historyFailed" : "reviewPanel.branchesFailed"))); })
       .finally(() => { if (metadataEpoch.current === epoch) setHistoryBusy(false); });
     return () => { metadataEpoch.current++; };
-  }, [api, taskId, queryRootId, mode, needsReference]);
+  }, [api, taskId, queryRootId, mode, needsReference, changesOpened]);
   const moreHistory = async () => {
     if (historyBusy) return;
     const epoch = metadataEpoch.current;
@@ -232,6 +254,7 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
     finally { if (epoch === metadataEpoch.current) setHistoryBusy(false); }
   };
   useEffect(() => {
+    if (!changesOpened) return;
     let active = true;
     const scope = JSON.stringify([taskId, queryRootId, mode, reference, parent]);
     const sameScope = queryScope.current === scope;
@@ -276,7 +299,7 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
     }).catch(e => { if (active) { setError(userFacingError(e, t("reviewPanel.changesFailed"))); } })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [api, taskId, queryRootId, mode, reference, parent, revision, needsReference]);
+  }, [api, taskId, queryRootId, mode, reference, parent, revision, needsReference, changesOpened]);
   useEffect(() => {
     let active = true;
     if (loadedIdentity.current !== fileIdentity) {
@@ -311,7 +334,7 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
   const selectedRoot = snapshot?.roots.find(r => r.root.id === selection?.rootId);
   useEffect(() => {
     setUpdateError("");
-    if (!visible || !snapshot || busy || running || operationBusy || mode === "committed") return;
+    if (!visible || tab !== "changes" || !snapshot || busy || running || operationBusy || mode === "committed") return;
     let active = true;
     let pending = false;
     let lastCheck = 0;
@@ -343,7 +366,7 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
       window.removeEventListener("focus", focus);
       document.removeEventListener("visibilitychange", focus);
     };
-  }, [api, snapshot, taskId, queryRootId, mode, reference, parent, busy, running, operationBusy, visible]);
+  }, [api, snapshot, taskId, queryRootId, mode, reference, parent, busy, running, operationBusy, visible, tab]);
   const selectedChange = selectedRoot?.files.find(file => file.path === selection?.path);
   const isGitlink = selectedChange?.before?.kind === "gitlink" || selectedChange?.after?.kind === "gitlink";
   const openChange = (result: RootChanges, path: string) => {
@@ -351,7 +374,9 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
     setSelection({ rootId: result.root.id, path });
   };
   const closePreview = () => {
-    diffBody.current?.closest(".review-body")?.querySelector<HTMLButtonElement>('nav button[aria-current="true"]')?.focus();
+    const activeFile = diffBody.current?.closest(".review-body")?.querySelector<HTMLButtonElement>('nav button[aria-current="true"]');
+    if (activeFile?.closest("[data-detail-only]")) requestAnimationFrame(() => activeFile.focus());
+    else activeFile?.focus();
     selectionRef.current = null;
     setSelection(null); setPreviewTarget(null); setFile(null); setFileError("");
   };
@@ -376,16 +401,29 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
   const waitingForReference = needsReference && (!queryRootId || !reference);
   const panelLoader = useLoadingVisibility(!error && (analysisReadyTask !== taskId || ((!snapshot || snapshot.taskId !== taskId) && !waitingForReference)));
   const panelLoading = panelLoader.pending;
+  const setDetachable = shell?.setDetachable;
+  useLayoutEffect(() => {
+    if (!visible || !setDetachable || !onDetach) return;
+    setDetachable(true);
+    return () => setDetachable(false);
+  }, [visible, setDetachable, !!onDetach]);
+  useLayoutEffect(() => {
+    if (!shell || !visible) return;
+    shell.review.current = onDetach ? () => ({ tab, directoryId, rootId, mode, reference, parent, split, filter, fileView, selection, roots }) : null;
+    return () => { shell.review.current = null; };
+  });
   return <aside className={`review-panel${standalone ? " review-standalone" : ""}${animateEntrance ? " review-panel-entering" : ""}`} aria-label={t("reviewPanel.title")} hidden={!visible} style={visible ? undefined : { display: "none" }}>
-    <header className="review-titlebar" data-tauri-drag-region="deep"><WorkspaceTabs value={tab} onBrowser={onOpenBrowser && !standalone ? () => onOpenBrowser(taskId) : undefined} onPhone={onOpenPhone && !standalone ? () => onOpenPhone(taskId) : undefined} onChange={value => { setTab(value); if (value === "files") setFilesOpened(true); if (value === "run") setRunOpened(true); }} /><div className="review-window-controls">{onDetach && <button type="button" className="review-detach" onClick={() => {
-      onDetach({ tab, directoryId, rootId, mode, reference, parent, split, filter, fileView, selection, roots });
-    }} aria-label={t("reviewPanel.detach")} data-tooltip={t("reviewPanel.detachTooltip")}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 7H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2" /><rect x="9" y="3" width="12" height="12" rx="2" /><path d="M9 7h12" /></svg></button>}<button type="button" onClick={onClose} aria-label={t("reviewPanel.close")} data-tooltip={t(standalone ? "reviewPanel.closeWindow" : "reviewPanel.closeSidebar")}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg></button></div></header>
-    {workspaceHeader}
+    {!shell && <header className="review-titlebar" data-tauri-drag-region="deep"><WorkspaceTabs value={tab} onBrowser={onOpenBrowser && !standalone ? () => onOpenBrowser(taskId) : undefined} onPhone={onOpenPhone && !standalone ? () => onOpenPhone(taskId) : undefined} onChange={value => { setTab(value); if (value === "files") setFilesOpened(true); if (value === "run") setRunOpened(true); }} />
+      <WorkspaceControls standalone={standalone} onClose={onClose} onDetach={onDetach && (() =>
+        onDetach({ tab, directoryId, rootId, mode, reference, parent, split, filter, fileView, selection, roots }))} />
+    </header>}
+    {tab !== "changes" && workspaceHeader}
     <ReviewMutationRecovery taskId={taskId} visible={visible} onChanged={() => { setRevision(value => value + 1); onWorkspaceChanged?.(); }} />
     {runOpened && <div className="review-content" role="tabpanel" aria-label={t("reviewPanel.tab.run")} hidden={tab !== "run"}><Suspense fallback={<ReviewPanelLoading />}><ProjectRunPanel key={taskId} taskId={taskId} visible={visible && tab === "run"} onEditProject={onEditProject} /></Suspense></div>}
     {filesOpened && <div className="review-content" role="tabpanel" aria-label={t("reviewPanel.tab.files")} hidden={tab !== "files"}><WorkspaceFiles key={taskId} taskId={taskId} remote={remote} visible={visible && tab === "files"} reveal={treeRequest} onEditProject={onEditProject} /></div>}
     <div className="review-content" role="tabpanel" aria-label={t("reviewPanel.tab.changes")} hidden={tab !== "changes"}>
-    <div className="review-controls">
+    <div className="review-controls workspace-toolbar">
+      {tab === "changes" && workspaceHeader}
       {roots.length > 1 && <select className="review-directory-select" aria-label={t("reviewPanel.compareDirectory")} data-tooltip={scopeRoot?.path ?? t("reviewPanel.allDirectories")} value={directoryId} disabled={operationBusy} onChange={e => selectDirectory(e.target.value)}>
         <option value="">{t("reviewPanel.allDirectories")}</option>
         {roots.map(r => <option key={r.id} value={r.id} data-tooltip={r.path}>{roots.filter(other => directoryName(other.path) === directoryName(r.path)).length > 1 ? r.path : directoryName(r.path)}{!r.git ? t("reviewPanel.noGitSuffix") : ""}</option>)}
@@ -418,7 +456,10 @@ function ReviewReader({ taskId, remote = false, running, onClose, onEditProject,
         return <ReviewFileTree key={r.root.id} view={fileView} showRoot={(displayRoots?.length ?? 0) > 1} result={r} filter={filter} busy={busy || operationBusy} selectedFiles={fileSelection.selected} active={root?.id === r.root.id} onActivate={() => { if (operationBusy) return; setRootId(r.root.id); if (selection?.rootId !== r.root.id) setSelection(null); }} selectedPath={previewTarget?.root.root.id === r.root.id ? previewTarget.path : selection?.rootId === r.root.id ? selection.path : undefined}
         onSelect={path => { if (!operationBusy) openChange(r, path); }} onContextMenu={(file, point) => { if (busy || operationBusy) return; fileSelection.contextSelect(r.root.id, file.path); setContextMenu({ root: r, file, snapshotId: snapshot!.id, ...point }); }} />;
       })}{fileSelection.rectangle && <div className="review-selection-rectangle" style={fileSelection.rectangle} aria-hidden="true" />}</nav>}>
-      {(selection || previewTarget) && <div className="review-file-body" ref={diffBody}>{previewTarget ? <><div className="review-file-heading"><strong data-tooltip={`${previewTarget.root.root.path}/${previewTarget.path}`}>{directoryName(previewTarget.root.root.path)}/{previewTarget.path}{previewTarget.version === "head" ? " (HEAD)" : ""}</strong>{closePreviewButton}</div>{previewError ? <InlineError>{previewError}</InlineError> : preview ? <WorkspaceFilePreview preview={preview} path={previewTarget.path} /> : <ReviewFileLoading />}</> : selection ? <><div className="review-file-heading"><strong data-tooltip={`${directoryName(selectedRoot?.root.path ?? "")}/${selection.path}`}>{directoryName(selectedRoot?.root.path ?? "")}/{selection.path}</strong><span className="review-file-heading-actions">{!fileError && !isGitlink && !file?.binary && file?.text && <span className="review-entry-counts"><span className="review-add-count">+{file.text.additions}</span><span className="review-delete-count">−{file.text.deletions}</span></span>}{closePreviewButton}</span></div>{fileError ? <InlineError>{fileError}</InlineError> : isGitlink ? <p className="review-tree-message">{t("reviewPanel.submoduleChanged")}</p> : file?.binary || file?.beforeImage || file?.afterImage ? <ReviewBinaryPlaceholder beforeImage={file.beforeImage} afterImage={file.afterImage} /> : file?.text ? <ReviewText key={`${selection.rootId}:${selection.path}:${mode}:${reference}`} diff={file.text} path={selection.path} split={split} showStatistics={false} /> : <ReviewFileLoading split={split} />}</> : null}</div>}
+      {(selection || previewTarget) && <div className="review-file-body" ref={diffBody}>
+        {changed && <button type="button" className="review-update-notice" disabled={busy || operationBusy}
+          onClick={() => setRevision(n => n + 1)}>{t("reviewPanel.changedRefresh")}</button>}
+        {previewTarget ? <><div className="review-file-heading"><strong data-tooltip={`${previewTarget.root.root.path}/${previewTarget.path}`}>{directoryName(previewTarget.root.root.path)}/{previewTarget.path}{previewTarget.version === "head" ? " (HEAD)" : ""}</strong>{closePreviewButton}</div>{previewError ? <InlineError>{previewError}</InlineError> : preview ? <WorkspaceFilePreview preview={preview} path={previewTarget.path} /> : <ReviewFileLoading />}</> : selection ? <><div className="review-file-heading"><strong data-tooltip={`${directoryName(selectedRoot?.root.path ?? "")}/${selection.path}`}>{directoryName(selectedRoot?.root.path ?? "")}/{selection.path}</strong><span className="review-file-heading-actions">{!fileError && !isGitlink && !file?.binary && file?.text && <span className="review-entry-counts"><span className="review-add-count">+{file.text.additions}</span><span className="review-delete-count">−{file.text.deletions}</span></span>}{closePreviewButton}</span></div>{fileError ? <InlineError>{fileError}</InlineError> : isGitlink ? <p className="review-tree-message">{t("reviewPanel.submoduleChanged")}</p> : file?.binary || file?.beforeImage || file?.afterImage ? <ReviewBinaryPlaceholder beforeImage={file.beforeImage} afterImage={file.afterImage} /> : file?.text ? <ReviewText key={`${selection.rootId}:${selection.path}:${mode}:${reference}`} diff={file.text} path={selection.path} split={split} showStatistics={false} /> : <ReviewFileLoading split={split} />}</> : null}</div>}
     </ReviewFilesSplit>
     </ReviewDiffSplit>
     </div>

@@ -38,21 +38,24 @@ int dog_cef_prepare(void) { return [DogApplication sharedApplication]!=nil; }
 @end
 @implementation DogPanel
 - (BOOL)canBecomeKeyWindow {return YES;}
-// Clicking a toolbar control can raise the other process's window without
-// changing our ordered-in flag. Restore only when that exact window covers
-// the panel. Never raise it over another application or a modal window.
-- (void)restoreOrder {
+// The WebView and the panel are in different processes, so AppKit cannot
+// attach this as a child window. Keep it one level above the ordinary host
+// during toolbar clicks, including while NSMenu runs its tracking loop.
+- (void)syncOrder {
     if (!self.ownerWindow) return;
-    NSPoint center = NSMakePoint(NSMidX(self.frame), NSMidY(self.frame));
-    if (!self.visible || [NSWindow windowNumberAtPoint:center belowWindowWithWindowNumber:0] == self.ownerWindow) {
-        [self orderWindow:NSWindowAbove relativeTo:self.ownerWindow];
+    pid_t active = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    BOOL background = active != self.ownerPid && active != NSProcessInfo.processInfo.processIdentifier;
+    NSWindowLevel level = background ? NSNormalWindowLevel : NSNormalWindowLevel + 1;
+    BOOL changed = self.level != level;
+    self.ignoresMouseEvents = background;
+    if (changed) self.level = level;
+    if (!self.visible || changed) {
+        if (background) [self orderWindow:NSWindowAbove relativeTo:self.ownerWindow];
+        else [self orderFront:nil];
     }
 }
-- (void)occlusionChanged:(NSNotification *)notification {
-    if (self.visible && !(self.occlusionState & NSWindowOcclusionStateVisible)
-        && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == self.ownerPid) {
-        [self restoreOrder];
-    }
+- (void)activationChanged:(NSNotification *)notification {
+    [self syncOrder];
 }
 @end
 static DogPanel *panel;
@@ -60,17 +63,31 @@ void *dog_cef_parent(void) {
     panel = [[DogPanel alloc] initWithContentRect:NSMakeRect(0,0,800,600)
         styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
-    [NSNotificationCenter.defaultCenter addObserver:panel selector:@selector(occlusionChanged:)
-        name:NSWindowDidChangeOcclusionStateNotification object:panel];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:panel selector:@selector(activationChanged:)
+        name:NSWorkspaceDidActivateApplicationNotification object:nil];
     panel.hasShadow=NO;
     panel.hidesOnDeactivate=NO;
     panel.releasedWhenClosed=NO;
     panel.collectionBehavior=NSWindowCollectionBehaviorFullScreenAuxiliary|NSWindowCollectionBehaviorMoveToActiveSpace;
     return (__bridge void*)panel.contentView;
 }
+// A native menu or an occluded WebKit window can suspend layout heartbeats.
+// Check only our host window's metadata, never capture the desktop.
+static BOOL ownerOnScreen(int owner, int number) {
+    @autoreleasepool {
+        if (owner <= 0 || number <= 0) return NO;
+        NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+            kCGWindowListOptionIncludingWindow, (CGWindowID)number));
+        NSDictionary *info = windows.firstObject;
+        return [info[(__bridge NSString *)kCGWindowOwnerPID] intValue] == owner &&
+            [info[(__bridge NSString *)kCGWindowIsOnscreen] boolValue];
+    }
+}
+int dog_cef_keep_layout(void) {
+    return panel.visible && ownerOnScreen(panel.ownerPid, (int)panel.ownerWindow);
+}
 int dog_cef_place(int x,int y,int w,int h,int owner,int number) {
-    int active=NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
-    if (w<=0 || h<=0 || (active!=owner && active!=NSProcessInfo.processInfo.processIdentifier)){
+    if (w<=0 || h<=0 || !ownerOnScreen(owner, number)) {
         panel.ownerWindow = 0;
         if(panel.visible)[panel orderOut:nil];
         return 0;
@@ -79,7 +96,7 @@ int dog_cef_place(int x,int y,int w,int h,int owner,int number) {
     if (!NSEqualRects(panel.frame,rect)) [panel setFrame:rect display:YES];
     panel.ownerPid = owner;
     panel.ownerWindow = number;
-    [panel restoreOrder];
+    [panel syncOrder];
     return panel.visible && (panel.occlusionState & NSWindowOcclusionStateVisible);
 }
 void dog_cef_events(void) {

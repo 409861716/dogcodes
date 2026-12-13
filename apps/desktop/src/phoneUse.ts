@@ -3,9 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 type Platform = "ios" | "android";
 export type DeviceRef = { platform: Platform; id: string };
 /** `physical` marks a connected phone, which is always running and is not started or stopped here. */
-export type Device = DeviceRef & { name: string; ready: boolean; starting?: boolean; avd?: string; version?: string; physical?: boolean };
+export type Device = DeviceRef & { target?: string | null; name: string; ready: boolean; starting?: boolean; avd?: string; version?: string; physical?: boolean };
 export type DeviceState = { previewReady?: boolean; testIme?: boolean; selected: DeviceRef | null; agentEnabled: boolean; manual: boolean; controlBlocked?: boolean; agentOpen: number; revision?: number };
-export type DeviceInventory = { devices: Device[]; available: boolean; session: DeviceState; iosAvailable?: boolean };
+export type DeviceInventory = { target?: string | null; devices: Device[]; available: boolean; session: DeviceState; iosAvailable?: boolean };
 export type DeviceFrame = { image: string | null; version: string; width: number; height: number; device: DeviceRef; mimeType: "image/png" | "image/jpeg" };
 export type Point = { x: number; y: number };
 export type DeviceKey = "home" | "back" | "recents" | "lock" | "enter" | "backspace" | "delete" | "tab" | "left" | "right" | "up" | "down";
@@ -41,6 +41,8 @@ export const devicePermissions = ["camera", "microphone", "photos", "contacts", 
 export const iosOnlyPermissions = new Set(["reminders", "media-library", "faceid"]);
 
 type DeviceRequest =
+  | { type: "discover"; target: string | null }
+  | { type: "openDevice"; target: string | null; boot: boolean; device: DeviceRef }
   | { type: "sources" | "tools" | "setupReader" }
   | { type: "source"; target: string | null; follow: boolean }
   | { type: "testIme"; device: DeviceRef; enabled: boolean }
@@ -54,7 +56,8 @@ type DeviceRequest =
   | { type: "act"; action: DeviceAction; device?: DeviceRef };
 
 export const deviceKey = ({ platform, id }: DeviceRef) => `${platform}:${id}`;
-export const phoneCall = <T>(taskId: string, call: DeviceRequest) => invoke<T>("core_phone_use", { taskId, call });
+export const phoneCall = <T>(taskId: string, call: DeviceRequest, expectedTarget?: string | null) =>
+  invoke<T>("core_phone_use", { taskId, call: expectedTarget === undefined ? call : { ...call, expectedTarget } });
 export const noDevice: DeviceState = { selected: null, agentEnabled: false, manual: false, agentOpen: 0 };
 
 export function phoneScreenshot(frame: DeviceFrame): File | undefined {

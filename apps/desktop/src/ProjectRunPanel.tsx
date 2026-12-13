@@ -1,3 +1,5 @@
+import { useWorkspaceStatus } from "./WorkspaceShell";
+import { RunOutputResize, RunServer } from "./RunOutputTools";
 import { TabBar } from "./TabBar";
 import { copyText } from "./clipboard";
 import { RunOperationRejected } from "./projectRunOperations";
@@ -39,7 +41,7 @@ export function ProjectRunPanel({ taskId, visible, api = projectRunClient, onEdi
   useEffect(() => { setAgentMenu(false); }, [taskId, visible]);
   const [confirmGeneration, setConfirmGeneration] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
-  useEffect(() => { if (!visible) setConfirmGeneration(null); }, [visible]);
+  useEffect(() => { if (!visible) { setConfirmGeneration(null); setConfirmClose(null); } }, [visible]);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   useEffect(() => { setError(""); setLoadError(""); }, [taskId]);
@@ -145,7 +147,7 @@ export function ProjectRunPanel({ taskId, visible, api = projectRunClient, onEdi
   const run = (command: ProjectRunCommand, directoryIndex: number) => {
     if (!catalog || !resourcesLoaded) return;
     const existing = executions.find(item => item.command.id === command.id && !item.exited && !item.closed);
-    if (existing) { setSelected(existing.key); return; }
+    if (existing) { setSelected(existing.key); if (existing.uncertain) setRevision(n => n + 1); return; }
     let key = "";
     const process = api.launch(taskId, catalog, directoryIndex, command.id, () => {
       if (mounted.current) setExecutions(items => items.map(item => item.key === key ? { ...item, exited: true } : item));
@@ -155,6 +157,12 @@ export function ProjectRunPanel({ taskId, visible, api = projectRunClient, onEdi
     setSelected(key);
   };
   const outputs = executions.filter(item => !item.closed);
+  const [maximized, setMaximized] = useState(false);
+  const [height, setHeight] = useState(45);
+  const expanded = maximized && outputs.length > 0;
+  const live = outputs.some(item => !item.exited);
+  const shell = useWorkspaceStatus("run", visible, outputs.some(item => item.uncertain) ? "error" : live ? "active" : undefined, undefined, taskId);
+  useEffect(() => { if (!outputs.length) setMaximized(false); }, [outputs.length]);
   const removeOutput = (key: string) => {
     const index = outputs.findIndex(item => item.key === key);
     const remaining = outputs.filter(item => item.key !== key);
@@ -184,11 +192,11 @@ export function ProjectRunPanel({ taskId, visible, api = projectRunClient, onEdi
     : !selectedAgent ? "projectRun.emptyNoAgent"
     : catalog?.directories.some(directory => directory.userModified) ? "projectRun.emptyCleared"
     : "projectRun.emptyNoCommands");
-  return <div className="project-run-panel">
+  return <div className="project-run-panel" data-expanded={expanded || undefined}>
     {closing && <RunCloseConfirmation label={closing.command.label} onCancel={() => setConfirmClose(null)} onConfirm={() => { setConfirmClose(null); stopAndClose(closing); }} />}
     {confirmGeneration && <RunAnalysisConfirmation onCancel={() => setConfirmGeneration(null)} onConfirm={() => { const generation = confirmGeneration; setConfirmGeneration(null); void analyze(generation); }} />}
-    <div className="project-run-controls">
-      <span className="project-run-label">{t("projectRun.analyzeLabel")}</span>
+    <div className="project-run-controls workspace-toolbar">
+      <span className="project-run-label" data-tooltip={t("projectRun.analyzeLabel")} data-tooltip-overflow="">{t("projectRun.analyzeLabel")}</span>
       <div className="project-run-agent" ref={agentPicker}>
         <AgentPickerTrigger providerId={selectedAgent?.providerId} label={t("projectRun.analysisAgent")}
           tooltip={selectedAgent ? t("projectRun.analysisAgentTooltip", { agent: providerLabel(selectedAgent.providerId) }) : t(agent ? "projectRun.agentUnavailable" : "projectRun.noAgent")}
@@ -211,12 +219,14 @@ export function ProjectRunPanel({ taskId, visible, api = projectRunClient, onEdi
         {directory.error && <p role="alert">{displayBackendText(directory.error)}</p>}
         {directory.status === "ready" && !directory.error && directory.commands.length === 0 && <ReviewEmptyState kind="run" compact
           description={t(directory.userModified ? "projectRun.directoryEmpty" : "projectRun.directoryNoCommands")} />}
-        {[...directory.commands].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))).map(command => <ProjectRunItem key={command.id} command={command} path={directory.path}
+        {[...directory.commands].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))).map(command => <ProjectRunItem visible={visible} key={command.id} command={command} path={directory.path}
           disabled={Boolean(analyzing) || !resourcesLoaded} running={executions.some(item => item.command.id === command.id && !item.exited && !item.uncertain && !item.closed)}
+          uncertain={executions.some(item => item.command.id === command.id && item.uncertain && !item.exited && !item.closed)}
           onRun={() => run(command, index)} onEdit={change => edit(index, command.id, change)} />)}
       </section>)}
     </div>
-    {outputs.length > 0 && <section className="project-run-output" aria-label={t("projectRun.output")}>
+    {outputs.length > 0 && <section className="project-run-output" style={{ height: expanded ? "100%" : height + "%" }} aria-label={t("projectRun.output")}>
+      {!expanded && <RunOutputResize value={height} set={setHeight} />}
       <TabBar className="project-run-output-tabs" label={t("projectRun.runningCommands")} selected={selected} onSelect={setSelected} items={outputs.map(item => ({
         id: item.key, label: `${item.command.label}${item.exited ? ` · ${t("projectRun.exited")}` : item.uncertain ? ` · ${t("projectRun.uncertain")}` : ""}`,
         tooltip: `${item.path}\n${item.command.command}`,
@@ -230,6 +240,14 @@ export function ProjectRunPanel({ taskId, visible, api = projectRunClient, onEdi
       }))} />
       {outputs.map(item => <div className="project-run-console" key={item.key} hidden={selected !== item.key}>
         <div className="project-run-console-bar"><code data-tooltip={item.command.command}>{item.command.command}</code>
+          {visible && item.key === selected && shell?.task === taskId && shell.openServer && !item.exited && !item.uncertain &&
+            <RunServer taskId={taskId} id={item.key} open={shell.openServer} />}
+          <button type="button" className="project-run-stop" aria-label={t(expanded ? "windowControls.restore" : "windowControls.maximize")}
+            data-tooltip={t(expanded ? "windowControls.restore" : "windowControls.maximize")} onClick={() => setMaximized(value => !value)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <path d={expanded ? "M3 9h6V3m12 12h-6v6M9 9 3 3m12 12 6 6" : "M9 3H3v6m12 12h6v-6M3 3l6 6m12 12-6-6"} />
+            </svg>
+          </button>
           {!item.exited && <button type="button" className="project-run-stop" aria-label={t("projectRun.stop")} data-tooltip={t("projectRun.stopRun")} onClick={() => void item.process.stop().catch(cause => setError(userFacingError(cause, t("projectRun.stopFailed"))))}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg></button>}
         </div>
         <TerminalPane operationId={item.key} projectId={item.projectId} directoryIndex={item.directoryIndex} visible={visible && selected === item.key} api={item.process.api} />

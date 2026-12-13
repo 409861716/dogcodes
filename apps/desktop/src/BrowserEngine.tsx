@@ -47,25 +47,18 @@ export function BrowserEngineProgress({ status, retry }: ReturnType<typeof useBr
 }
 
 export function useNativeBounds(active: boolean, viewport: RefObject<HTMLDivElement | null>, taskId: string, tab?: string) {
-  const [visibleTab, setVisibleTab] = useState<string>();
   useEffect(() => {
-    setVisibleTab(undefined);
     const node = viewport.current;
     if (!active || !node || !tab) return;
     let previous = "";
     let last = 0;
-    let revision = 0;
-    let disposed = false;
     function place(rect: number[]) {
-      const id = ++revision;
-      const shown = rect[2] !== 0;
-      if (!shown && !disposed) setVisibleTab(undefined);
-      void invoke<boolean>("core_cef_layout", { taskId, tab, rect, scale: window.devicePixelRatio })
-        .catch(() => false).then(visible => {
-          if (!disposed && id === revision) setVisibleTab(shown && visible ? tab : undefined);
-        });
+      void invoke("core_cef_layout", { taskId, tab, rect, scale: window.devicePixelRatio }).catch(() => {});
     }
     function update() {
+      // WebKit marks a covered window hidden too. AppKit checks the actual
+      // owner window when deciding whether the panel can stay ordered in.
+      if (document.hidden && navigator.userAgent.includes("Macintosh")) return;
       const { left, top, width, height } = node!.getBoundingClientRect();
       const covered = Array.from(document.querySelectorAll("dialog[open], [role=menu]:not([hidden])")).some(element => {
         const box = element.getBoundingClientRect();
@@ -86,12 +79,14 @@ export function useNativeBounds(active: boolean, viewport: RefObject<HTMLDivElem
       update();
     }
     update();
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    resize?.observe(node);
     window.addEventListener("focus", restore);
     window.addEventListener("pointerup", restore, true);
     const timer = setInterval(update, 60);
     document.addEventListener("visibilitychange", update);
     return () => {
-      disposed = true;
+      resize?.disconnect();
       window.removeEventListener("focus", restore);
       window.removeEventListener("pointerup", restore, true);
       clearInterval(timer);
@@ -99,5 +94,4 @@ export function useNativeBounds(active: boolean, viewport: RefObject<HTMLDivElem
       place([0, 0, 0, 0]);
     };
   }, [active, taskId, tab, viewport]);
-  return active && !!tab && visibleTab === tab;
 }

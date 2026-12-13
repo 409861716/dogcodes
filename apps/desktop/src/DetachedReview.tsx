@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useWorkspaceSender } from "./workspaceAttachments";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { BootstrapSnapshot, QuotaSnapshotView, TaskId } from "@dogcodes/protocol";
 import { AgentQuotaContext } from "./AgentQuotaRing";
@@ -8,14 +10,22 @@ import { InlineError } from "./InlineError";
 import { userFacingError } from "./userFacingError";
 import { projectAnalysisClient } from "./ProjectReviewActions";
 import { createQuotaRefresh } from "./quotaRefresh";
-import { ReviewPanel, type ReviewView } from "./ReviewPanel";
+import { BrowserPanel } from "./BrowserPanel";
+import { PhoneDocks } from "./PhonePanel";
+import { WorkspaceShell, useWorkspacePage, type WindowView } from "./WorkspaceShell";
+import { ReviewDock } from "./ReviewPanel";
 import { translate as t } from "./i18n";
+
+const ignoreAgentOpen = () => {};
 
 export function DetachedReview({ taskId }: { taskId: string }) {
   const [running, setRunning] = useState(true);
   const [error, setError] = useState("");
   const [quotas, setQuotas] = useState<QuotaSnapshotView[]>([]);
-  const [initialView] = useState<ReviewView | undefined>(() => (window as Window & { __REVIEW_VIEW__?: ReviewView }).__REVIEW_VIEW__);
+  const [view] = useState(() => (window as Window & { __REVIEW_VIEW__?: WindowView }).__REVIEW_VIEW__);
+  const initialView = view && !("preview" in view) ? view : undefined;
+  const { page, select } = useWorkspacePage(taskId, view && "preview" in view ? view.preview : initialView?.tab);
+  const [project, setProject] = useState<string>();
   // This window has no App provider. Load independently of menu interactions,
   // publishing each provider as it completes instead of waiting for all of them.
   useEffect(() => {
@@ -51,12 +61,30 @@ export function DetachedReview({ taskId }: { taskId: string }) {
     let active = true;
     void invoke<BootstrapSnapshot>("core_bootstrap").then(snapshot => {
       const projectId = snapshot.tasks.find(task => task.taskId === taskId)?.projectId;
+      if (active) setProject(projectId);
       if (active) setTarget(snapshot.projects.find(project => project.projectId === projectId)?.targetId ?? null);
     }).catch(() => { if (active) setTarget(null); });
     return () => { active = false; };
   }, [taskId]);
   const close = () => { void invoke("core_review_window_close", { taskId }).catch(e => setError(userFacingError(e, t("detachedReview.closeFailed")))); };
-  const panel = <ReviewPanel workspaceNavigation remote={!!target} taskId={taskId} running={running} initialView={initialView} onClose={close} standalone />;
+  const onAttach = useWorkspaceSender(taskId, () => setError(t("attachments.addFailed")));
+  const closeRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const listener = getCurrentWindow().onCloseRequested(event => {
+      if (!closeRef.current) return;
+      event.preventDefault();
+      closeRef.current();
+    });
+    return () => { void listener.then(stop => stop()); };
+  }, []);
+  const panel = <WorkspaceShell closeRef={closeRef} task={taskId} desktop open standalone page={page} select={select} onClose={close}>
+    <ReviewDock workspaceNavigation open={page !== "browser" && page !== "phone"} remote={!!target} taskId={taskId}
+      running={running} initialView={initialView} onClose={close} standalone />
+    <PhoneDocks onAttach={onAttach} tasks={[taskId]} selectedTaskId={taskId} open={page === "phone"} onClose={close}
+      onBrowser={() => select("browser")} onWorkspaceTab={(_, tab) => select(tab)} />
+    <BrowserPanel onAttach={onAttach} taskId={taskId} projectId={project} remote={!!target} open={page === "browser"} running={running}
+      onHide={close} onAgentOpen={ignoreAgentOpen} />
+  </WorkspaceShell>;
   return <main className="detached-review-shell">
     {error && <InlineError>{error}</InlineError>}
     <GitCredentialPrompt taskId={taskId} />

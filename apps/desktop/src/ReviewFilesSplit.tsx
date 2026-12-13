@@ -7,7 +7,7 @@ const DEFAULT_RATIO = .5;
 const HANDLE_WIDTH = 7;
 
 /** Only the file list and reader share this split; Git actions stay above it. */
-export function ReviewFilesSplit({ files, children, active, busy }: { files: ReactNode; children: ReactNode; active: boolean; busy: boolean }) {
+export function ReviewFilesSplit({ files, children, active, busy, className = "" }: { className?: string; files: ReactNode; children: ReactNode; active: boolean; busy: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
   const [ratio, setRatio] = useState(() => {
@@ -34,10 +34,11 @@ export function ReviewFilesSplit({ files, children, active, busy }: { files: Rea
     setRatio(next);
     try { localStorage.setItem(WIDTH_KEY, String(next)); } catch { /* Resizing works without storage. */ }
   };
-  return <div ref={container} className={`review-body${active ? "" : " review-list-only"}`} aria-busy={busy}
-    style={{ gridTemplateColumns: active ? `${available ? `${width}px` : "minmax(0, 1fr)"} ${HANDLE_WIDTH}px minmax(0, 1fr)` : "minmax(0, 1fr)" }}>
+  const narrow = active && available > 0 && available < 520;
+  return <div ref={container} data-detail-only={narrow || undefined} className={`review-body ${className}${active ? "" : " review-list-only"}`} aria-busy={busy}
+    style={{ gridTemplateColumns: active && !narrow ? `${available ? `${width}px` : "minmax(0, 1fr)"} ${HANDLE_WIDTH}px minmax(0, 1fr)` : "minmax(0, 1fr)" }}>
     {files}
-    {active && <PanelResizeHandle width={width} min={min} max={max} defaultWidth={available * DEFAULT_RATIO} side="left"
+    {active && !narrow && <PanelResizeHandle width={width} min={min} max={max} defaultWidth={available * DEFAULT_RATIO} side="left"
       onResize={resize} className="review-files-resize-handle" label={t("resize.filesWidth")} />}
     {children}
   </div>;

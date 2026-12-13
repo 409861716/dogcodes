@@ -1,3 +1,6 @@
+import { useWorkspaceStatus } from "./WorkspaceShell";
+import { ReviewFilesSplit } from "./ReviewFilesSplit";
+import { TabBar } from "./TabBar";
 import { watchWorkspaceDirectory } from "./workspaceWatch";
 import { TreeChevron } from "./TreeChevron";
 import { ReviewFileLoading } from "./ReviewFileLoading";
@@ -62,14 +65,30 @@ export function WorkspaceFiles({ taskId, visible = true, reveal, onEditProject, 
   const [filter, setFilter] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const [rootsVersion, setRootsVersion] = useState(0);
-  const scopeChanged = useCallback(() => { setRootsVersion(value => value + 1); setSelection(null); setRevealSelection(undefined); }, []);
+  const scopeChanged = useCallback(() => { setRootsVersion(value => value + 1); setRecent([]); setSelection(null); setRevealSelection(undefined); }, []);
   const [roots, setRoots] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [revealSelection, setRevealSelection] = useState<{ root: number; path: string; id: number }>();
+  const [recent, setRecent] = useState<Selection[]>([]);
+  const [notice, setNotice] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [watchError, setWatchError] = useState("");
+  const id = (file: Selection) => file.root + ":" + file.path;
+  const select = (file: Selection) => {
+    setNotice("");
+    setSelection(file);
+    setRecent(items => items.some(item => id(item) === id(file)) ? items : [...items.slice(-7), file]);
+  };
+  const close = () => {
+    setSelection(null);
+    setRevealSelection(undefined);
+    requestAnimationFrame(() => searchInput.current?.focus());
+  };
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState("");
+  useWorkspaceStatus("files", visible, error || previewError || watchError ? "error" : undefined);
   useEffect(() => {
     let active = true;
     setLoaded(false); setError("");
@@ -77,28 +96,74 @@ export function WorkspaceFiles({ taskId, visible = true, reveal, onEditProject, 
     return () => { active = false; };
   }, [taskId, rootsVersion]);
   useEffect(() => {
-    let active = true;
-    setPreview(null); setPreviewError("");
-    if (selection) void invoke<Preview>("core_workspace_preview", { taskId, ...selection }).then(value => { if (active) setPreview(value); }).catch(cause => { if (active) setPreviewError(userFacingError(cause, t("reviewPanel.previewFailed"))); });
-    return () => { active = false; };
+    setPreview(null);
+    setPreviewError("");
+    setWatchError("");
   }, [taskId, selection]);
+  useEffect(() => {
+    if (!selection || !visible) return;
+    let sequence = 0;
+    const refresh = async () => {
+      const token = ++sequence;
+      try {
+        const next = await invoke<Preview>("core_workspace_preview", { taskId, ...selection });
+        if (token !== sequence) return;
+        setPreviewError("");
+        setPreview(old => old?.text === next.text && old?.image === next.image ? old : next);
+      } catch (cause) {
+        if (token === sequence) setPreviewError(userFacingError(cause, t("reviewPanel.previewFailed")));
+      }
+    };
+    const path = selection.path.slice(0, Math.max(0, selection.path.lastIndexOf("/")));
+    const stop = watchWorkspaceDirectory({ taskId, root: selection.root, path }, {
+      refresh, error: setWatchError, scopeChanged,
+    });
+    window.addEventListener("focus", refresh);
+    return () => { ++sequence; stop(); window.removeEventListener("focus", refresh); };
+  }, [taskId, selection, visible, retry, scopeChanged]);
   useEffect(() => {
     if (!reveal || !loaded) return;
     const normalize = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "");
     const target = normalize(reveal.path);
     const matches = roots.map((path, root) => ({ path: normalize(path), root })).filter(item => target.startsWith(`${item.path}/`)).sort((a, b) => b.path.length - a.path.length);
     const match = matches[0];
-    if (!match) { setError(t("workspaceFiles.outsideTree")); return; }
+    if (!match) { setNotice(t("workspaceFiles.outsideTree")); return; }
     const selected = { root: match.root, path: target.slice(match.path.length + 1), id: reveal.id };
     if (isWorkspaceNoise(selected.path)) setHideNoise(false);
-    setFilter(""); setSelection({ root: selected.root, path: selected.path }); setRevealSelection(selected);
+    setFilter(""); select({ root: selected.root, path: selected.path }); setRevealSelection(selected);
   }, [reveal, roots, loaded]);
   const filtering = loaded && !error && roots.length > 0 && Boolean(filter.trim());
-  return <div className={`review-body workspace-files${selection ? "" : " review-list-only"}`}>
-    <nav aria-label={t("workspaceFiles.tree")}><div className="workspace-file-search"><input ref={searchInput} type="search" disabled={!loaded || !roots.length} aria-label={t("workspaceFiles.filter")} placeholder={t("workspaceFiles.filterPlaceholder")} data-tooltip={t("workspaceFiles.filterTooltip")} value={filter} onChange={event => setFilter(event.target.value)} onKeyDown={event => { if (event.key === "Escape") setFilter(""); }} /><button type="button" className="workspace-collapse-all" aria-label={t("workspaceFiles.collapseAll")} data-tooltip={t("workspaceFiles.collapseAllTooltip")} onClick={() => setCollapseVersion(value => value + 1)}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="M5 2h9v9M2 5h9v9H2zM4 9.5h5" /></svg></button><button type="button" className="workspace-noise-toggle" aria-label={t("workspaceFiles.hideNoise")} aria-pressed={hideNoise} data-tooltip={t(hideNoise ? "fileFilter.showAll" : "workspaceFiles.hideNoiseTooltip")} onClick={() => {
+  const available = recent.filter(item => !hideNoise || !isWorkspaceNoise(item.path));
+  return <>
+    {notice && <InlineError onDismiss={() => setNotice("")}>{notice}</InlineError>}
+    {available.length > 1 && <TabBar className="workspace-recent workspace-toolbar" label={t("workspaceFiles.tree")}
+      selected={selection && id(selection)} onSelect={key => { const item = available.find(file => id(file) === key); if (item) select(item); }}
+      items={available.map(item => ({ id: id(item), label: directoryName(item.path), tooltip: roots[item.root] + "/" + item.path,
+        close: { label: t("reviewPanel.closePreview") + " · " + item.path, onClose: () => {
+          setRecent(items => items.filter(file => id(file) !== id(item)));
+          if (selection && id(item) === id(selection)) close();
+        } },
+      }))} />}
+    <ReviewFilesSplit className="workspace-files" active={!!selection} busy={!loaded} files={
+    <nav aria-label={t("workspaceFiles.tree")}><div className="workspace-file-search workspace-toolbar"><input ref={searchInput} type="search" disabled={!loaded || !roots.length} aria-label={t("workspaceFiles.filter")} placeholder={t("workspaceFiles.filterPlaceholder")} data-tooltip={t("workspaceFiles.filterTooltip")} value={filter} onChange={event => setFilter(event.target.value)} onKeyDown={event => { if (event.key === "Escape") setFilter(""); }} /><button type="button" className="workspace-collapse-all" aria-label={t("workspaceFiles.collapseAll")} data-tooltip={t("workspaceFiles.collapseAllTooltip")} onClick={() => setCollapseVersion(value => value + 1)}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="M5 2h9v9M2 5h9v9H2zM4 9.5h5" /></svg></button><button type="button" className="workspace-noise-toggle" aria-label={t("workspaceFiles.hideNoise")} aria-pressed={hideNoise} data-tooltip={t(hideNoise ? "fileFilter.showAll" : "workspaceFiles.hideNoiseTooltip")} onClick={() => {
       setHideNoise(value => !value);
       if (!hideNoise && selection && isWorkspaceNoise(selection.path)) { setSelection(null); setRevealSelection(undefined); }
-    }}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h12L9.5 8v4.5l-3 1V8L2 3Z" /></svg></button></div>{filtering && <WorkspaceFileFilter taskId={taskId} remote={remote} query={filter.trim()} roots={roots} selected={selection} onSelect={setSelection} visible={visible} collapseVersion={collapseVersion} hideNoise={hideNoise} onClear={() => { setFilter(""); searchInput.current?.focus(); }} onShowAll={() => setHideNoise(false)} />}<div className={`workspace-directory-list${loaded && !error && !roots.length ? " workspace-directory-list--empty" : ""}`} hidden={filtering}>{error ? <InlineError>{error}</InlineError> : !loaded ? <LoadingStatus layout="panel">{t("workspaceFiles.reading")}</LoadingStatus> : roots.length === 0 ? <ReviewEmptyState kind="folder" title={t("projectRun.noDirectoriesTitle")} description={t(onEditProject ? "workspaceFiles.addDirectory" : "workspaceFiles.addDirectoryLeft")} action={onEditProject && <button type="button" className="review-empty-action" onClick={onEditProject}>{t("projectRun.addDirectory")}</button>} /> : roots.map((path, root) => <Folder key={`${root}:${path}`} taskId={taskId} root={root} rootPath={path} remote={remote} path="" name={directoryName(path)} selected={selection} onSelect={setSelection} collapseVersion={collapseVersion} reveal={revealSelection} hideNoise={hideNoise} scopeChanged={scopeChanged} visible={visible && !filter.trim()} />)}</div></nav>
-    {selection && <div className="review-file-body"><><div className="review-file-heading"><strong data-tooltip={`${roots[selection.root]}/${selection.path}`}>{directoryName(roots[selection.root] ?? "")}/{selection.path}</strong></div>{previewError ? <InlineError>{previewError}</InlineError> : !preview ? <ReviewFileLoading /> : <WorkspaceFilePreview preview={preview} path={selection.path} />}</></div>}
-  </div>;
+    }}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h12L9.5 8v4.5l-3 1V8L2 3Z" /></svg></button></div>{filtering && <WorkspaceFileFilter taskId={taskId} remote={remote} query={filter.trim()} roots={roots} selected={selection} onSelect={select} visible={visible} collapseVersion={collapseVersion} hideNoise={hideNoise} onClear={() => { setFilter(""); searchInput.current?.focus(); }} onShowAll={() => setHideNoise(false)} />}<div className={`workspace-directory-list${loaded && !error && !roots.length ? " workspace-directory-list--empty" : ""}`} hidden={filtering}>{error ? <InlineError onRetry={() => setRootsVersion(n => n + 1)}>{error}</InlineError> : !loaded ? <LoadingStatus layout="panel">{t("workspaceFiles.reading")}</LoadingStatus> : roots.length === 0 ? <ReviewEmptyState kind="folder" title={t("projectRun.noDirectoriesTitle")} description={t(onEditProject ? "workspaceFiles.addDirectory" : "workspaceFiles.addDirectoryLeft")} action={onEditProject && <button type="button" className="review-empty-action" onClick={onEditProject}>{t("projectRun.addDirectory")}</button>} /> : roots.map((path, root) => <Folder key={`${root}:${path}`} taskId={taskId} root={root} rootPath={path} remote={remote} path="" name={directoryName(path)} selected={selection} onSelect={select} collapseVersion={collapseVersion} reveal={revealSelection} hideNoise={hideNoise} scopeChanged={scopeChanged} visible={visible && !filter.trim()} />)}</div></nav>
+    }>
+      {selection && <div className="review-file-body" key={id(selection)} onKeyDown={event => {
+        if (event.key === "Escape" && !event.defaultPrevented) { event.stopPropagation(); close(); }
+      }}>
+        <div className="review-file-heading">
+          <strong data-tooltip={`${roots[selection.root]}/${selection.path}`}>{directoryName(roots[selection.root] ?? "")}/{selection.path}</strong>
+          <button type="button" className="review-icon-button review-preview-close" aria-label={t("reviewPanel.closePreview")}
+            data-tooltip={t("reviewPanel.closePreview")} onClick={close}>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>
+          </button>
+        </div>
+        {watchError && <InlineError role="status">{watchError}</InlineError>}
+        {previewError ? <InlineError onRetry={() => setRetry(n => n + 1)}>{previewError}</InlineError>
+          : !preview ? <ReviewFileLoading /> : <WorkspaceFilePreview preview={preview} path={selection.path} />}
+      </div>}
+    </ReviewFilesSplit>
+  </>;
 }

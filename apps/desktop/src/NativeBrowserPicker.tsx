@@ -1,14 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { annotationFiles, type BrowserAnnotation } from "./browserAnnotation";
+import type { PickerTool } from "./BrowserPicker";
 import { useI18n } from "./i18n";
 
 type Result = { closed: true } | { annotation: BrowserAnnotation; note: string };
 
 // Only the desktop can turn the isolated page's completed selection into files.
 // The CEF renderer handles every pointer event and paint locally.
-export function NativeBrowserPicker({ taskId, tab, close, onAttach, onError }: {
-  taskId: string; tab: string; close: () => void;
+export function NativeBrowserPicker({ taskId, tab, tool, close, onAttach, onError }: {
+  taskId: string; tab: string; tool: PickerTool; close: () => void;
   onAttach?: (files: File[]) => void; onError: (error: unknown) => void;
 }) {
   const { t } = useI18n();
@@ -42,7 +43,7 @@ export function NativeBrowserPicker({ taskId, tab, close, onAttach, onError }: {
     }
     setReady(false);
     void call("picker_start", {
-      tools: [t("browserUse.select"), t("browserUse.area"), t("browserUse.draw"), t("browserUse.erase")],
+      region: tool === "region",
       attach, close: t("browserUse.dismiss"), copy: t("browserUse.copy"), note: t("browserUse.note"),
     }).then(() => {
       if (disposed) return;
@@ -54,6 +55,6 @@ export function NativeBrowserPicker({ taskId, tab, close, onAttach, onError }: {
       clearTimeout(timer);
       void call("picker_stop").catch(() => {});
     };
-  }, [taskId, tab, attach, t]);
+  }, [taskId, tab, tool, attach, t]);
   return <span hidden data-native-picker={ready ? "ready" : "starting"} />;
 }

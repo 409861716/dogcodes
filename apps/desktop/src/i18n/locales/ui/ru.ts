@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiRu: UiMessages = {
   browserUse: {
-    select: "Выбор",
-    area: "Область",
-    draw: "Кисть",
-    erase: "Ластик",
     add: "Прикрепить",
     cefDownloading: "Загрузка движка браузера",
     cefInstalling: "Проверка и установка движка…",
@@ -85,7 +81,7 @@ export const uiRu: UiMessages = {
     screenshot: "Сохранить снимок",
     attachScreenshot: "Прикрепить снимок",
     zoom: "Масштаб",
-    tabLimit: "Не больше 3 вкладок. Закройте одну, чтобы открыть новую.",
+    tabLimit: "Не больше 4 вкладок. Закройте одну, чтобы открыть новую.",
   },
   phoneUse: {
     record: "Записать экран",
@@ -175,8 +171,8 @@ export const uiRu: UiMessages = {
     starting: "Запуск…",
     finding: "Поиск симуляторов…",
     controls: "Управление устройством",
-    sources: "Хост устройств",
-    follow: "Как в проекте",
+    sources: "Источники устройств",
+    sourceHint: "Устройства хоста проекта всегда отображаются первыми. Выберите другие хосты, чтобы видеть их устройства при подключении.",
     local: "Этот компьютер",
     ime: "Разрешить установку тестовой клавиатуры на этот телефон для ввода текста",
     helper: "Инструменты устройства",
@@ -1944,6 +1940,8 @@ export const uiRu: UiMessages = {
     tree: "Дерево файлов проекта",
   },
   workspaceTabs: {
+    recordWarning: "Запись остановится. Сохраните видео перед закрытием окна.",
+    releaseWarning: "Управление устройством вернётся к агенту.",
     label: "Виды рабочей области",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiRu: UiMessages = {
     switchTitle: "Переключить рабочую область",
     switchTooltip: "Выберите, какую рабочую область показывает боковая панель; разговор остаётся прежним",
     usedByCurrent: "Используется этим разговором",
-    viewing: "Просматривается",
+    viewing: "Другая область",
     worktree: "Worktree",
   },
   phone: {

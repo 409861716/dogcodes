@@ -372,7 +372,12 @@ async fn restart_application(window: tauri::WebviewWindow) -> Result<(), String>
 #[tauri::command]
 fn show_main_window(window: tauri::WebviewWindow) -> Result<(), String> {
     require_main_artifact_window(window.label())?;
-    window.show().map_err(|error| error.to_string())
+    window.show().map_err(|error| error.to_string())?;
+    #[cfg(all(feature = "review-acceptance", target_os = "macos"))]
+    if std::env::var_os("DOGCODES_TEST_CEF").is_some() {
+        window.set_focus().map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -617,6 +622,7 @@ fn core_startup_trace(window: tauri::WebviewWindow, stage: String, elapsed_ms: u
 
 #[tauri::command]
 async fn core_phone_watch(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: tauri::State<'_, DesktopState>,
     task_id: TaskId,
@@ -624,6 +630,7 @@ async fn core_phone_watch(
     subscription_id: String,
     on_frame: Channel<serde_json::Value>,
 ) -> Result<(), String> {
+    review_window::require_task_window(window.label(), &task_id.to_string())?;
     let core = state.core.clone();
     let (cancel, stopped) = oneshot::channel();
     {
@@ -651,6 +658,7 @@ async fn core_phone_watch(
 /// with a packet whose first byte is zero, followed by its message.
 #[tauri::command]
 async fn core_phone_video(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     state: tauri::State<'_, DesktopState>,
     task_id: TaskId,
@@ -658,6 +666,7 @@ async fn core_phone_video(
     subscription_id: String,
     on_packet: Channel<tauri::ipc::InvokeResponseBody>,
 ) -> Result<(), String> {
+    review_window::require_task_window(window.label(), &task_id.to_string())?;
     let mut packets = state.core.phone_video(&task_id, device).await?;
     let (cancel, mut stopped) = oneshot::channel();
     {
@@ -699,10 +708,12 @@ async fn core_phone_video(
 
 #[tauri::command]
 async fn core_phone_use(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, DesktopState>,
     task_id: TaskId,
     call: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    review_window::require_task_window(window.label(), &task_id.to_string())?;
     state.core.phone_use(&task_id, call).await
 }
 
@@ -716,21 +727,28 @@ async fn core_computer_use(
 
 #[tauri::command]
 async fn core_browser_use(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, DesktopState>,
     task_id: agent_domain::TaskId,
     call: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    review_window::require_task_window(window.label(), &task_id.to_string())?;
+    if call["type"] == "native_layout" {
+        return Err("Use the native layout command".into());
+    }
     state.core.browser_use(&task_id, call).await
 }
 
 // JSON metadata terminated by LF followed by raw JPEG bytes, if the frame changed.
 #[tauri::command]
 async fn core_browser_frame(
+    window: tauri::WebviewWindow,
     state: tauri::State<'_, DesktopState>,
     task_id: agent_domain::TaskId,
     since: Option<u64>,
 ) -> Result<tauri::ipc::Response, String> {
     use base64::{Engine, engine::general_purpose::STANDARD};
+    review_window::require_task_window(window.label(), &task_id.to_string())?;
     let mut page = state
         .core
         .browser_use(&task_id, serde_json::json!({"type":"frame","since":since}))

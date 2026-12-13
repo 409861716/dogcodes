@@ -9,12 +9,17 @@ import { once } from "node:events";
 // Opt in to a real component download and a deliberately failed primary on Unix.
 const cef = process.argv.includes("--cef");
 const fallback = process.argv.includes("--fallback");
+const android = process.argv.includes("--android");
 if (fallback && process.platform === "win32") throw Error("Fallback fixture requires /usr/bin/false");
 const host = "127.0.0.1";
 const devUrl = "http://127.0.0.1:14379";
 // WebKit suspends preview frames when another window completely covers the fixture.
 const { app: config } = JSON.parse(readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8"));
-const windows = config.windows.map(window => ({ ...window, alwaysOnTop: true }));
+// The macOS CEF surface belongs to a separate process. A floating fixture
+// would cover it, invalidating native window visibility checks.
+const windows = config.windows.map(window => cef && process.platform === "darwin"
+  ? { ...window, backgroundThrottling: "disabled" }
+  : { ...window, alwaysOnTop: true });
 const build = execFileSync("cargo", [
   "build", "--locked", "-p", "desktop", "--features", "review-acceptance", "--bin", "desktop",
   "--message-format=json-render-diagnostics",
@@ -30,12 +35,12 @@ const { createServer } = await import(pathToFileURL(resolve("apps/desktop/node_m
 const vite = await createServer({
   root: resolve("apps/desktop"), server: { middlewareMode: true, hmr: false }, appType: "custom",
 });
-const source = readFileSync(new URL(cef ? "./fixtures/cef.html" : "./fixtures/browser-use.html", import.meta.url), "utf8");
+const source = readFileSync(new URL(process.argv.includes("--sidebar") ? "./fixtures/sidebar.html" : cef ? "./fixtures/cef.html" : "./fixtures/browser-use.html", import.meta.url), "utf8");
 const { promise, resolve: finish } = Promise.withResolvers();
 const server = http.createServer(async (req, res) => {
-  if (req.url === "/" || req.url === "/index.html") {
+  if (req.url === "/" || req.url === "/index.html" || (process.argv.includes("--sidebar") && req.url.startsWith("/index.html?reviewTask="))) {
     res.setHeader("Content-Type", "text/html");
-    res.end(await vite.transformIndexHtml("/", source.replace("const fallback = false;", "const fallback = " + fallback + ";")));
+    res.end(await vite.transformIndexHtml("/", source.replace("const android = false;", "const android = " + android + ";").replace("const fallback = false;", "const fallback = " + fallback + ";")));
   } else if (req.url.startsWith("/results?")) {
     const message = new URL(req.url, devUrl).searchParams.get("message");
     console.log(message);
@@ -76,7 +81,7 @@ try {
   await once(server, "listening");
   app = spawn(binary, [], { env: { ...process.env, DOGCODES_REVIEW_MANUAL: "1", ...(cef && { DOGCODES_TEST_CEF: "1" }), ...(fallback && { DOGCODES_CHROMIUM_PATH: "/usr/bin/false" }) }, stdio: "inherit" });
   app.on("exit", () => finish("Desktop exited early"));
-  timeout = setTimeout(() => finish("Desktop acceptance timed out"), cef ? 300000 : fallback ? 180000 : 45000);
+  timeout = setTimeout(() => finish("Desktop acceptance timed out"), cef ? 300000 : android ? 120000 : fallback ? 180000 : 45000);
   const status = await promise;
   if (status !== "END ok") throw Error(status);
 } finally {

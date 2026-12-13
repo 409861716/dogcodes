@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiDe: UiMessages = {
   browserUse: {
-    select: "Auswahl",
-    area: "Bereich",
-    draw: "Zeichnen",
-    erase: "Löschen",
     add: "Anhängen",
     cefDownloading: "Browser-Engine wird heruntergeladen",
     cefInstalling: "Browser-Engine wird geprüft und installiert…",
@@ -85,7 +81,7 @@ export const uiDe: UiMessages = {
     screenshot: "Screenshot speichern",
     attachScreenshot: "Screenshot anhängen",
     zoom: "Zoom",
-    tabLimit: "Höchstens 3 Tabs. Schließe einen, um einen neuen zu öffnen.",
+    tabLimit: "Höchstens 4 Tabs. Schließe einen, um einen neuen zu öffnen.",
   },
   phoneUse: {
     record: "Bildschirm aufnehmen",
@@ -175,8 +171,8 @@ export const uiDe: UiMessages = {
     starting: "Wird gestartet…",
     finding: "Simulatoren werden gesucht…",
     controls: "Gerätesteuerung",
-    sources: "Gerätehost",
-    follow: "Projekthost",
+    sources: "Gerätequellen",
+    sourceHint: "Die Geräte des Projekthosts erscheinen immer zuerst. Wähle weitere Hosts aus, um ihre Geräte bei bestehender Verbindung anzuzeigen.",
     local: "Dieser Computer",
     ime: "Testtastatur auf diesem Telefon zur Texteingabe installieren lassen",
     helper: "Gerätewerkzeuge",
@@ -1944,6 +1940,8 @@ export const uiDe: UiMessages = {
     tree: "Projekt-Dateibaum",
   },
   workspaceTabs: {
+    recordWarning: "Die Aufnahme wird beendet. Speichere sie vor dem Schließen des Fensters.",
+    releaseWarning: "Der Agent erhält wieder die Kontrolle über das Gerät.",
     label: "Ansichten des Arbeitsbereichs",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiDe: UiMessages = {
     switchTitle: "Arbeitsbereich wechseln",
     switchTooltip: "Wählen, welchen Arbeitsbereich die Seitenleiste zeigt; das Gespräch bleibt dasselbe",
     usedByCurrent: "Von diesem Gespräch verwendet",
-    viewing: "Wird angezeigt",
+    viewing: "Anderer Bereich",
     worktree: "Worktree",
   },
   phone: {

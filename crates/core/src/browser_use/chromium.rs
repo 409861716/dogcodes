@@ -20,8 +20,7 @@ fn compositor_probe() -> Value {
     json!({"clip":{"x":0,"y":0,"width":1,"height":1,"scale":1}})
 }
 
-const METADATA: &str =
-    "({url: location.href, title: document.title, readyState: document.readyState})";
+const METADATA: &str = "({url: location.href, title: document.title, readyState: document.readyState, icon: document.querySelector('link[rel~=icon]')?.href?.slice(0,2048)})";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long a reply may take. Navigation waits for the server's response and
@@ -89,6 +88,7 @@ pub(super) struct Browser {
     remote: bool,
     pointer: Option<(std::time::Instant, Value)>,
     appearance: String,
+    view_scale: f64,
     size: (u32, u32),
     _temporary_profile: Option<tempfile::TempDir>,
     _persistent_profile: Option<Profile>,
@@ -187,6 +187,7 @@ impl Browser {
             remote: false,
             pointer: None,
             appearance: String::new(),
+            view_scale: 1.0,
             size: (0, 0),
             _temporary_profile: temp,
             _persistent_profile: persistent,
@@ -206,7 +207,7 @@ impl Browser {
             "worldName":"DogCodes.Input", "source":include_str!("activity.js"), "runImmediately":true
         })).await?;
         browser
-            .resize(WIDTH.into(), HEIGHT.into(), false, "")
+            .resize(WIDTH.into(), HEIGHT.into(), false, "", 1.0)
             .await?;
         Ok(browser)
     }
@@ -378,6 +379,7 @@ impl Browser {
             remote: temporary.is_none() && persistent.is_none(),
             pointer: None,
             appearance: String::new(),
+            view_scale: 1.0,
             size: (0, 0),
             _temporary_profile: temporary,
             _persistent_profile: persistent,
@@ -385,7 +387,7 @@ impl Browser {
             runtime_lock: None,
         };
         browser
-            .resize(WIDTH.into(), HEIGHT.into(), false, "")
+            .resize(WIDTH.into(), HEIGHT.into(), false, "", 1.0)
             .await?;
         browser.enable_session(&browser.session.clone()).await?;
         Ok(browser)
@@ -448,15 +450,29 @@ impl Browser {
         height: u64,
         mobile: bool,
         appearance: &str,
+        view_scale: f64,
     ) -> Result<bool, String> {
         let bounded = |value: u64, min: u32, max: u32| {
             u32::try_from(value).map_or(max, |value| value.clamp(min, max))
         };
-        let size = (bounded(width, 260, 1600), bounded(height, 240, 1200));
+        let size = if self.embedded() && (view_scale - 1.0).abs() > f64::EPSILON {
+            (bounded(width, 64, 2560), bounded(height, 64, 2560))
+        } else {
+            (bounded(width, 260, 1600), bounded(height, 240, 1200))
+        };
+        let view_scale = if self.embedded() {
+            view_scale.clamp(0.05, 2.0)
+        } else {
+            1.0
+        };
         if !matches!(appearance, "light" | "dark" | "") {
             return Err("Invalid appearance.".into());
         }
-        if self.size == size && self.mobile == mobile && self.appearance == appearance {
+        if self.size == size
+            && self.mobile == mobile
+            && self.appearance == appearance
+            && (self.view_scale - view_scale).abs() < 0.0001
+        {
             return Ok(false);
         }
         // Zero preserves the native display density in CEF. Headless targets
@@ -465,7 +481,7 @@ impl Browser {
         self.call(
             "Emulation.setDeviceMetricsOverride",
             json!({
-                "width":size.0,"height":size.1,"deviceScaleFactor":scale,"mobile":mobile,
+                "width":size.0,"height":size.1,"deviceScaleFactor":scale,"mobile":mobile,"scale":view_scale,
             }),
         )
         .await?;
@@ -474,6 +490,7 @@ impl Browser {
             json!({"features":[{"name":"prefers-color-scheme","value":appearance}]}),
         )
         .await?;
+        self.view_scale = view_scale;
         self.mobile = mobile;
         appearance.clone_into(&mut self.appearance);
         self.size = size;
@@ -575,6 +592,38 @@ impl Browser {
             return Err("Navigation timed out.".into());
         }
         Ok(self.cdp.navigation.as_ref().map(|(_, url, _)| url.as_str()))
+    }
+
+    // Only read an icon already present in this page's resource cache. Never
+    // request untrusted URLs from the application WebView or a third party.
+    pub(super) async fn cached_icon(&mut self, url: &str) -> Option<String> {
+        if !url.starts_with("https://") && !url.starts_with("http://") {
+            return None;
+        }
+        let tree = self.call("Page.getResourceTree", json!({})).await.ok()?;
+        let frame = &tree["frameTree"];
+        let resource = frame["resources"]
+            .as_array()?
+            .iter()
+            .find(|entry| entry["url"] == url)?;
+        let mime = resource["mimeType"].as_str()?;
+        if !matches!(
+            mime,
+            "image/png" | "image/jpeg" | "image/x-icon" | "image/vnd.microsoft.icon" | "image/webp"
+        ) || resource["contentSize"].as_f64()? > 65536.0
+        {
+            return None;
+        }
+        let data = self
+            .call(
+                "Page.getResourceContent",
+                json!({"frameId":frame["frame"]["id"], "url":url}),
+            )
+            .await
+            .ok()?;
+        let bytes = data["content"].as_str()?;
+        (data["base64Encoded"] == true && bytes.len() <= 90000)
+            .then(|| format!("data:{mime};base64,{bytes}"))
     }
 
     pub(super) async fn metadata(&mut self) -> Result<Value, String> {

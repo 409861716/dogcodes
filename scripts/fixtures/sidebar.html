@@ -1,0 +1,150 @@
+<!doctype html>
+<meta charset="utf-8">
+<div class="app-shell review-expanded" id="root" style="--sidebar-width:0px;height:95vh"></div>
+<script type="module">
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { DetachedReview } from "/src/DetachedReview.tsx";
+import { useWorkspaceReceiver, useWorkspaceSender } from "/src/workspaceAttachments.ts";
+import { WorkspaceShell, useWorkspacePage } from "/src/WorkspaceShell.tsx";
+import { ReviewDock } from "/src/ReviewPanel.tsx";
+import { PhonePanel } from "/src/PhonePanel.tsx";
+import { BrowserPanel } from "/src/BrowserPanel.tsx";
+import { I18nProvider } from "/src/i18n/index.tsx";
+import { invoke } from "@tauri-apps/api/core";
+import "/src/styles.css";
+import "/src/conversation.css";
+
+const android = false;
+const send = message => fetch("/results?" + new URLSearchParams({ message }));
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const h = React.createElement;
+const noop = () => {};
+const host = document.querySelector("#root");
+let received;
+function Probe({taskId}) {
+  const attach = useWorkspaceSender(taskId, () => send("END attachment timeout"));
+  const sent = React.useRef(false);
+  React.useEffect(() => {
+    if (!attach || sent.current) return;
+    sent.current = true;
+    attach([new File(["sidebar"],"sample.txt",{type:"text/plain"})]);
+  }, [attach]);
+  return null;
+}
+const multi = {list: async taskId => {
+  const item = {taskId, current:true, name:"client", conversationTitle:"Main", git:true, primary:true,
+    path:"/workspace/shopee/client", branch:"built-in-emulator-with-long-branch-name", changedFiles:3};
+  return [item, {...item,taskId:"fixture-secondary",name:"Long workspace name",current:false,primary:false}];
+}};
+function Fixture({taskId,workspaceApi}) {
+  useWorkspaceReceiver(taskId, files => { received = files[0]; });
+  const {page, select} = useWorkspacePage(taskId);
+  const props = {taskId,running:false,onClose:noop,onDetach:noop};
+  return h(I18nProvider,{language:"zh-CN"}, h(WorkspaceShell,{...props,desktop:true,open:true,task:taskId,page,select},
+    h(ReviewDock,{...props,workspaceNavigation:true,workspaceApi,open:page !== "phone" && page !== "browser"}),
+    h(PhonePanel,{...props,visible:page==="phone"}),
+    h(BrowserPanel,{...props,open:page==="browser",onAgentOpen:noop,onHide:noop})));
+}
+try {
+  const child = new URLSearchParams(location.search).get("reviewTask");
+  if (child) {
+    host.className = "";
+    createRoot(host).render(h(I18nProvider,{language:"en"},h(DetachedReview,{taskId:child}),h(Probe,{taskId:child})));
+    await wait(1000);
+    const selected = document.querySelector(".workspace-header [aria-selected=true]");
+    if (!selected || !document.querySelector(".browser-panel")) throw Error("Detached browser missing");
+    await send("Detached browser mounted");
+  } else {
+  await invoke("show_main_window");
+  let taskId;
+  for (let i=0; i<60 && !taskId; i++) {
+    taskId = (await invoke("core_bootstrap")).tasks[0]?.taskId;
+    await wait(100);
+  }
+  if (!taskId) throw Error("Missing isolated task");
+  const root = createRoot(host);
+  root.render(h(Fixture,{taskId}));
+  await wait(600);
+  const row = host.querySelector(".workspace-header");
+  const tabs = row.querySelectorAll('[role="tab"]');
+  if (tabs.length !== 5) throw Error("Missing pages");
+  for (const [width,scale,theme] of [[320,1,"light"],[380,1.25,"dark"],[620,1,"light"],[900,1.5,"dark"]]) {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.setProperty("--ui-scale",scale);
+    host.style.setProperty("--review-width",width+"px");
+    const workspaceApi = width === 380 || width === 900 ? multi : undefined;
+    root.render(h(Fixture,{taskId,workspaceApi}));
+    await wait(100);
+    const bars = [];
+    for (const [i,tab] of Array.from(tabs).entries()) {
+      tab.click();
+      await wait(350);
+      const views = Array.from(host.querySelectorAll(".workspace-shell > aside")).filter(view=>view.offsetHeight);
+      const view = views[0];
+      const bar = Array.from(view.querySelectorAll(".workspace-toolbar")).find(el => el.offsetHeight);
+      if (bar) {
+        const rect = bar.getBoundingClientRect();
+        const top = rect.top - row.getBoundingClientRect().bottom;
+        bars.push([i, top, rect.height, getComputedStyle(bar).backgroundColor, getComputedStyle(bar).borderBottom]);
+      }
+      if (i < 3) {
+        const heading = view.querySelector(".review-workspace-heading");
+        if (i && Boolean(heading) !== Boolean(workspaceApi)) throw Error("Workspace row visibility at "+width);
+        if (heading && (heading.scrollWidth > heading.clientWidth + 1 || heading.offsetHeight > 36 * scale))
+          throw Error("Workspace row overflow at "+width+" on page "+i);
+        if (i === 0 && workspaceApi && !view.querySelector(".review-controls .review-workspace-changes"))
+          throw Error("Missing Git toolbar metadata");
+        if (i && view.querySelector(".review-workspace-changes")) throw Error("Unexpected change count");
+      }
+      if (!row.isConnected || tab.getAttribute("aria-selected") !== "true" || views.length !== 1 ||
+          Math.abs(view.offsetWidth - width)>3 || view.offsetHeight < 120 ||
+          Math.abs(view.getBoundingClientRect().top - row.getBoundingClientRect().bottom)>2 ||
+          row.scrollWidth > row.clientWidth+1 || row.querySelectorAll(".review-window-controls button").length !== 2) {
+        throw Error(JSON.stringify({width,scale,i,views:views.map(v=>[v.className,v.offsetWidth,v.offsetHeight,v.offsetTop]),row:[row.offsetWidth,row.offsetHeight,row.scrollWidth],selected:tab.getAttribute("aria-selected")}));
+      }
+    }
+    await send("Toolbar heights at "+width+"px "+bars.map(bar => bar[2]).join(", "));
+    if (bars.length !== 5 || bars.some(([,top,height,bg,line]) => Math.abs(top) > 1 || Math.abs(height - (32 * scale + 14)) > 0.5 || bg !== bars[0][3] || line !== bars[0][4]))
+      throw Error("Inconsistent toolbar at "+width);
+    await send("5 pages × "+width+"px × "+scale+" "+theme+" OK");
+  }
+  if (android) {
+    const waitFor = async (find, description) => {
+      for (let i=0; i<200; i++) {
+        const result = find();
+        if (result) return result;
+        await wait(100);
+      }
+      throw Error(description);
+    };
+    const rows = () => Array.from(host.querySelectorAll(".phone-device-group"))
+      .find(group => group.querySelector("h3")?.textContent.includes("Android"))
+      ?.querySelectorAll(".phone-device-row[data-running]") ?? [];
+    await waitFor(() => rows().length, "No running Android emulator");
+    const emulators = () => Array.from(rows()).filter(row => !row.textContent.includes("真机"));
+    const count = Math.min(2,emulators().length);
+    if (!count) throw Error("No running emulator");
+    for (let index=0; index<count; index++) {
+      const button = await waitFor(() => emulators()[index]?.querySelector("button:enabled"), "Cannot open emulator");
+      button.click();
+      await waitFor(() => host.querySelector('.phone-frame[data-platform="android"] canvas')?.offsetHeight, "No live Android video");
+      const back = await waitFor(() => host.querySelector(".phone-device-bar button:enabled"), "No device navigation");
+      back.click();
+      await waitFor(() => rows().length, "Device list did not return");
+      await send("Android emulator "+(index+1)+" video and return OK");
+    }
+  }
+  await invoke("core_review_window_open",{taskId,view:{preview:"browser"}});
+  for(let i=0; i<80 && !received; i++) await wait(100);
+  if (await received?.text() !== "sidebar") throw Error("Wrong or missing detached attachment");
+  await wait(1400);
+  await invoke("core_review_window_close",{taskId});
+  for(let i=0; i<40 && await invoke("core_review_window_is_open",{taskId}); i++) await wait(100);
+  if(await invoke("core_review_window_is_open",{taskId})) throw Error("Detached window failed to close");
+  await send("Cross-window file delivery and docking OK");
+  root.unmount();
+  await send("END ok");
+  }
+} catch (e) { await send("END "+e); }
+</script>

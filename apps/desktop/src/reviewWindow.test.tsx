@@ -21,6 +21,9 @@ it("docks only the active task and reports failed native window creation", async
     await act(async () => root.render(<Test task="one" />));
     await act(async () => state.detach());
     expect(state.detached).toBe(true);
+    await act(async () => state.dock());
+    expect(state.detached).toBe(true);
+    expect(onDock).not.toHaveBeenCalled();
     await act(async () => root.render(<Test task="two" />));
     await act(async () => closed({ payload: "one" }));
     expect(onDock).not.toHaveBeenCalled();

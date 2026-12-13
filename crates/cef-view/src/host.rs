@@ -9,6 +9,7 @@ use std::{
 unsafe extern "C" {
     fn dog_cef_parent() -> *mut c_void;
     fn dog_cef_events();
+    fn dog_cef_keep_layout() -> i32;
     fn dog_cef_place(x: i32, y: i32, w: i32, h: i32, owner: i32, number: i32) -> i32;
     fn dog_cef_number(window: *mut c_void) -> i32;
 }
@@ -154,7 +155,19 @@ fn serve(exe: &Path) -> Result<()> {
             Err(mpsc::RecvTimeoutError::Timeout) => None,
         };
         if shown.is_some_and(|last: Instant| last.elapsed() > Duration::from_secs(2)) {
-            shown = None;
+            #[cfg(target_os = "macos")]
+            // SAFETY: same AppKit thread that created and placed the panel.
+            if unsafe { dog_cef_keep_layout() } != 0 {
+                shown = Some(Instant::now());
+            } else {
+                shown = None;
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                shown = None;
+            }
+        }
+        if shown.is_none() && layout[2] > 0 {
             layout = [0; 4];
             view.layout(layout);
             #[cfg(target_os = "macos")]
@@ -182,7 +195,7 @@ fn serve(exe: &Path) -> Result<()> {
                     w,
                     h,
                     request["params"]["owner"].as_i64().unwrap_or(0) as i32,
-                    parent as i32,
+                    request["params"]["parent"].as_u64().unwrap_or(parent) as i32,
                 ) != 0
             };
             #[cfg(not(target_os = "macos"))]

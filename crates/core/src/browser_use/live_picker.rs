@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Labels {
-    tools: [String; 4],
+    region: bool,
     note: String,
     attach: Option<String>,
     copy: String,
@@ -33,7 +33,7 @@ impl Picker {
         let context = world["executionContextId"]
             .as_i64()
             .ok_or("No page context.")?;
-        let options = json!({"tools":labels.tools, "attach":labels.attach, "note":labels.note,
+        let options = json!({"region":labels.region, "attach":labels.attach, "note":labels.note,
             "copy":labels.copy, "close":labels.close});
         let expression = format!(
             "({})({}, {options})",

@@ -108,8 +108,9 @@ it("edits, pins and deletes items without launching them and confirms overwritin
     current.generation += "-edit";
     return current;
   });
-  await act(async () => root.render(<ProjectRunPanel taskId="task" visible api={api} />));
-  await click("重命名 运行本地调试");
+  await act(async () => root.render(<><ProjectRunPanel taskId="task" visible api={api} /><ContextMenuHost /></>));
+  await click("菜单 · 运行本地调试");
+  await click("重命名");
   const input = element.querySelector<HTMLInputElement>('[aria-label="运行项名称"]')!;
   expect(document.activeElement).toBe(input);
   await act(async () => {
@@ -117,13 +118,17 @@ it("edits, pins and deletes items without launching them and confirms overwritin
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click("保存名称");
-  expect(element.querySelector('[aria-label="重命名 自定义调试"]')).not.toBeNull();
+  expect(element.querySelector('[aria-label="菜单 · 自定义调试"]')).not.toBeNull();
   await click("固定 上线部署");
   expect(element.querySelector(".project-run-command")?.textContent).toBe("上线部署");
   expect(element.querySelector('[aria-label="取消固定 上线部署"]')?.getAttribute("aria-pressed")).toBe("true");
   await click("取消固定 上线部署");
   expect(element.querySelector('[aria-label="固定 上线部署"]')).not.toBeNull();
-  await click("删除 启动服务");
+  await click("菜单 · 启动服务");
+  await click("删除运行项");
+  expect(document.querySelector("dialog[open]")).not.toBeNull();
+  expect(element.textContent).toContain("启动服务");
+  await click("删除运行项");
   expect(element.textContent).not.toContain("启动服务");
   expect(api.launch).not.toHaveBeenCalled();
   await click("重新分析运行命令");
@@ -139,8 +144,9 @@ it("edits, pins and deletes items without launching them and confirms overwritin
 
 it("cancels renaming and rejects empty names without saving", async () => {
   const { api } = fixture();
-  await act(async () => root.render(<ProjectRunPanel taskId="task" visible api={api} />));
-  await click("重命名 运行本地调试");
+  await act(async () => root.render(<><ProjectRunPanel taskId="task" visible api={api} /><ContextMenuHost /></>));
+  await click("菜单 · 运行本地调试");
+  await click("重命名");
   const input = element.querySelector<HTMLInputElement>('[aria-label="运行项名称"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "   ");

@@ -24,7 +24,7 @@ it("isolates native picker sessions across tab switches and discards late attach
     return {};
   });
   const show = (tab: string) => act(async () => root.render(<I18nProvider language="en">
-    <NativeBrowserPicker key={tab} tab={tab} taskId="task" close={close} onAttach={onAttach} onError={onError} />
+    <NativeBrowserPicker tool="element" key={tab} tab={tab} taskId="task" close={close} onAttach={onAttach} onError={onError} />
   </I18nProvider>));
   try {
     await show("first");

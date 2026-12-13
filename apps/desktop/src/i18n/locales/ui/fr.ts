@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiFr: UiMessages = {
   browserUse: {
-    select: "Sélection",
-    area: "Zone",
-    draw: "Dessin",
-    erase: "Effacer",
     add: "Joindre",
     cefDownloading: "Téléchargement du moteur du navigateur",
     cefInstalling: "Vérification et installation du moteur…",
@@ -85,7 +81,7 @@ export const uiFr: UiMessages = {
     screenshot: "Enregistrer la capture",
     attachScreenshot: "Joindre la capture",
     zoom: "Zoom",
-    tabLimit: "3 onglets au maximum. Fermez-en un pour en ouvrir un autre.",
+    tabLimit: "4 onglets au maximum. Fermez-en un pour en ouvrir un autre.",
   },
   phoneUse: {
     record: "Enregistrer l’écran",
@@ -175,8 +171,8 @@ export const uiFr: UiMessages = {
     starting: "Démarrage…",
     finding: "Recherche des simulateurs…",
     controls: "Commandes de l’appareil",
-    sources: "Hôte des appareils",
-    follow: "Suivre le projet",
+    sources: "Sources des appareils",
+    sourceHint: "Les appareils de l’hôte du projet apparaissent toujours en premier. Sélectionnez d’autres hôtes pour afficher leurs appareils une fois connectés.",
     local: "Cet ordinateur",
     ime: "Autoriser l’installation du clavier de test sur ce téléphone pour la saisie",
     helper: "Outils de l’appareil",
@@ -1944,6 +1940,8 @@ export const uiFr: UiMessages = {
     tree: "Arborescence des fichiers du projet",
   },
   workspaceTabs: {
+    recordWarning: "Continuer arrêtera l’enregistrement. Enregistrez la vidéo avant de fermer la fenêtre.",
+    releaseWarning: "Continuer rendra le contrôle de l’appareil à l’agent.",
     label: "Vues de l’espace de travail",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiFr: UiMessages = {
     switchTitle: "Changer d’espace de travail",
     switchTooltip: "Choisir l’espace de travail affiché dans le panneau latéral ; la conversation reste la même",
     usedByCurrent: "Utilisé par cette conversation",
-    viewing: "Affiché",
+    viewing: "Autre espace",
     worktree: "Worktree",
   },
   phone: {

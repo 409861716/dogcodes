@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiKo: UiMessages = {
   browserUse: {
-    select: "선택",
-    area: "영역",
-    draw: "펜",
-    erase: "지우기",
     add: "첨부",
     cefDownloading: "브라우저 엔진 다운로드 중",
     cefInstalling: "브라우저 엔진 확인 및 설치 중…",
@@ -85,7 +81,7 @@ export const uiKo: UiMessages = {
     screenshot: "스크린샷 저장",
     attachScreenshot: "스크린샷 첨부",
     zoom: "확대/축소",
-    tabLimit: "탭은 최대 3개입니다. 새로 열려면 하나를 닫으세요.",
+    tabLimit: "탭은 최대 4개입니다. 새로 열려면 하나를 닫으세요.",
   },
   phoneUse: {
     record: "화면 녹화",
@@ -175,8 +171,8 @@ export const uiKo: UiMessages = {
     starting: "시작하는 중…",
     finding: "시뮬레이터를 찾는 중…",
     controls: "기기 제어",
-    sources: "기기 호스트",
-    follow: "프로젝트 설정 사용",
+    sources: "기기 소스",
+    sourceHint: "프로젝트 호스트의 기기가 항상 먼저 표시됩니다. 추가 호스트를 선택하면 연결 시 해당 기기도 표시됩니다.",
     local: "이 컴퓨터",
     ime: "텍스트 입력을 위해 이 휴대전화에 테스트 키보드 설치 허용",
     helper: "기기 도구",
@@ -1944,6 +1940,8 @@ export const uiKo: UiMessages = {
     tree: "프로젝트 파일 트리",
   },
   workspaceTabs: {
+    recordWarning: "계속하면 녹화가 중지됩니다. 창을 닫기 전에 녹화 파일을 저장하세요.",
+    releaseWarning: "계속하면 에이전트에 기기 제어권을 돌려줍니다.",
     label: "작업 공간 보기",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiKo: UiMessages = {
     switchTitle: "작업 공간 전환",
     switchTooltip: "사이드 패널에 표시할 작업 공간을 선택합니다. 대화는 그대로 유지됩니다",
     usedByCurrent: "이 대화에서 사용 중",
-    viewing: "보는 중",
+    viewing: "다른 작업 공간",
     worktree: "Worktree",
   },
   phone: {

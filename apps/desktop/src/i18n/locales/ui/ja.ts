@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiJa: UiMessages = {
   browserUse: {
-    select: "選択",
-    area: "範囲",
-    draw: "ペン",
-    erase: "消去",
     add: "添付",
     cefDownloading: "ブラウザーエンジンをダウンロード中",
     cefInstalling: "ブラウザーエンジンを検証してインストール中…",
@@ -85,7 +81,7 @@ export const uiJa: UiMessages = {
     screenshot: "スクリーンショットを保存",
     attachScreenshot: "スクリーンショットを添付",
     zoom: "ズーム",
-    tabLimit: "タブは 3 つまでです。新しく開くには 1 つ閉じてください。",
+    tabLimit: "タブは 4 つまでです。新しく開くには 1 つ閉じてください。",
   },
   phoneUse: {
     record: "画面を録画",
@@ -175,8 +171,8 @@ export const uiJa: UiMessages = {
     starting: "起動中…",
     finding: "シミュレーターを検索中…",
     controls: "デバイス操作",
-    sources: "デバイスの接続先",
-    follow: "プロジェクトに従う",
+    sources: "デバイスの接続元",
+    sourceHint: "プロジェクトのホストにあるデバイスは常に先頭に表示されます。他のホストを選択すると、接続時にそのデバイスも表示されます。",
     local: "このコンピュータ",
     ime: "文字入力用のテストキーボードをこの端末にインストールすることを許可",
     helper: "デバイスツール",
@@ -1944,6 +1940,8 @@ export const uiJa: UiMessages = {
     tree: "プロジェクトのファイルツリー",
   },
   workspaceTabs: {
+    recordWarning: "続けると録画が停止します。ウィンドウを閉じる前に録画を保存してください。",
+    releaseWarning: "続けるとデバイスの操作をエージェントに戻します。",
     label: "ワークスペースのビュー",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiJa: UiMessages = {
     switchTitle: "ワークスペースを切り替え",
     switchTooltip: "サイドパネルに表示するワークスペースを選択します。会話は変わりません",
     usedByCurrent: "この会話で使用中",
-    viewing: "表示中",
+    viewing: "別の作業区",
     worktree: "Worktree",
   },
   phone: {

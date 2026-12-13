@@ -1,4 +1,4 @@
-import type { ReviewView } from "./ReviewPanel";
+import type { WindowView } from "./WorkspaceShell";
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -22,7 +22,7 @@ export function useReviewWindow(taskId: string | null, onDock: () => void) {
     void invoke<boolean>("core_review_window_is_open", { taskId }).then(open => { if (active) setDetached(open); }).catch(e => { if (active) setError(userFacingError(e, t("reviewWindow.stateFailed"))); });
     return () => { active = false; stop?.(); };
   }, [taskId]);
-  const detach = async (view?: ReviewView) => {
+  const detach = async (view?: WindowView) => {
     if (!taskId || opening) return;
     setOpening(true); setError("");
     try {
@@ -35,7 +35,7 @@ export function useReviewWindow(taskId: string | null, onDock: () => void) {
     if (!taskId || !detached) return;
     try {
       await invoke("core_review_window_close", { taskId });
-      if (currentTask.current === taskId) { setDetached(false); callback.current(); }
+      // Only the destroyed event confirms docking. A recording can veto close.
     } catch (e) { if (currentTask.current === taskId) setError(userFacingError(e, t("reviewWindow.dockFailed"))); }
   };
   return { detached, opening, error, detach, dock, available: isTauri() };

@@ -4,6 +4,7 @@
 <script type="module">
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { WorkspaceShell } from "/src/WorkspaceShell.tsx";
 import { BrowserPanel } from "/src/BrowserPanel.tsx";
 import { I18nProvider } from "/src/i18n/index.tsx";
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -26,7 +27,7 @@ try {
   const h = React.createElement;
   let files;
   createRoot(document.querySelector("#root")).render(h(I18nProvider, {language:"en"},
-    h(BrowserPanel, {taskId,open:true,running:false,onAttach:value=>{files=value},onAgentOpen(){},onHide(){}})));
+    h(WorkspaceShell,{task:taskId,page:"browser",open:true,desktop:true,select(){},onClose(){}},h(BrowserPanel, {taskId,open:true,running:false,onAttach:value=>{files=value},onAgentOpen(){},onHide(){}}))));
   let last;
   for (;;) {
     const status = await invoke("core_cef_status", {retry:false});
@@ -37,6 +38,7 @@ try {
     assert(!document.querySelector(".browser-address"),"Manual controls visible before install");
     await wait(300);
   }
+  await invoke("show_main_window");
   await wait(600);
   assert(document.querySelector(".browser-address"),"Missing browser controls");
   const started = performance.now();
@@ -62,25 +64,59 @@ try {
   await call({type:"click",x:0.6,y:0.5});
   await wait(350);
   assert((await call({type:"status"})).title==="1","Click failed");
-  assert(document.querySelector(".browser-canvas")?.hidden,"Native view not selected");
+  assert(!document.querySelector(".browser-viewport img"),"Native tab mounted a preview image");
   assert(!document.querySelector(".browser-control"),"Local toolbar still needs takeover");
   const until = async (predicate, reason) => {
     for(let i=0;i<100;i++){ if(predicate()) return; await wait(50); }
     throw Error(reason);
   };
-  // Covering menus hide the OS surface, but must leave the page visible.
-  const menu = document.createElement("div");
-  menu.setAttribute("role","menu");
-  menu.style.cssText = "position:fixed;inset:0";
-  document.body.append(menu);
-  await until(()=>document.querySelector(".browser-backdrop")?.naturalWidth > 0,"Blank browser under menu");
-  menu.remove();
-  await send("Browser backdrop verified");
-  const start = async () => {
+  const checkSurface = async () => {
+    const {left, top, width, height} = document.querySelector(".browser-viewport").getBoundingClientRect();
+    const layout = {taskId, tab:page.tab, rect:[left,top,width,height].map(Math.round), scale:devicePixelRatio};
+    if (await invoke("core_cef_layout", layout)) return;
+    // A different app can cover the fixture during the engine download.
+    await invoke("show_main_window");
+    await wait(350);
+    assert(await invoke("core_cef_layout", layout), "Native window is covered or hidden");
+  };
+  await invoke("show_main_window");
+  await until(()=>document.querySelector(".browser-page-tools [aria-expanded]"), "Native toolbar unavailable");
+  await checkSurface();
+  for (let i=0; i<2; i++) {
+    document.querySelector('.browser-page-tools button[aria-expanded]').click();
+    await wait(300);
+    await checkSurface();
+    if (i === 0) {
+      const [preset, zoom] = document.querySelectorAll(".preview-options select");
+      for (const [field,value] of [[preset,"390×844"],[zoom,"125"],[zoom,"100"],[preset,""]]) {
+        field.value = value;
+        field.dispatchEvent(new Event("change",{bubbles:true}));
+        await wait(450);
+        assert(!document.querySelector(".browser-viewport img"),"Emulation switched to preview");
+        if (preset.value) {
+          const actual = await call({type:"status"});
+          assert(actual.width === Math.round(39000/Number(zoom.value)) &&
+                 actual.height === Math.round(84400/Number(zoom.value)),
+                 "Wrong native viewport "+actual.width+"×"+actual.height+" at "+zoom.value+"%");
+        }
+        await checkSurface();
+      }
+      await send("Native 390×844, 125% zoom and reset verified");
+    }
+  }
+  document.querySelector(".browser-address input").focus();
+  await wait(350);
+  assert(!document.querySelector(".browser-viewport img"),"Address focus switched to a preview");
+  document.querySelector('[aria-label="Attach screenshot"]').click();
+  await until(()=>files?.[0]?.size > 0, "Native screenshot unavailable without stream");
+  await checkSurface();
+  await send("Native display and on-demand screenshot verified");
+  const start = async (label = "Pick element") => {
     files = null;
-    document.querySelector('[aria-label="Pick element"]').click();
+    document.querySelector(`[aria-label="${label}"]`).click();
     await until(()=>document.querySelector('[data-native-picker="ready"]'), "No native picker");
-    assert(!document.querySelector(".browser-picker") && document.querySelector(".browser-canvas").hidden, "Picker fell back to a still");
+    await checkSurface();
+    assert(!document.querySelector(".browser-picker, .browser-viewport img"), "Picker fell back to a still");
   };
   const key = key => call({type:"key",key});
   const pointer = (phase,x,y,buttons) => call({type:"pointer",phase,x,y,buttons,button:0,count:phase==="move"?0:1,modifiers:0});
@@ -123,10 +159,7 @@ try {
   await send("Native element, note and click isolation verified");
   await call({type:"scroll",delta:-1000,x:0.8,y:0.7});
   await wait(250);
-  await start();
-  // Hit the actual Region toolbar button instead of its keyboard shortcut.
-  const width = document.querySelector(".browser-viewport").getBoundingClientRect().width;
-  await call({type:"click",x:0.5-26/width,y:30/height});
+  await start("Mark area");
   await pointer("down",0.25,0.35,1);
   await pointer("move",0.55,0.55,1);
   await pointer("up",0.55,0.55,0);
@@ -134,31 +167,6 @@ try {
   assert((await submit()).includes("Viewport selection:"),"Missing region");
   assert((await call({type:"status"})).title==="1","Region clicked through");
   await send("Native region verified");
-  await start();
-  const stroke = async () => {
-    await key("d");
-    await pointer("down",0.35,0.5,1);
-    await pointer("move",0.65,0.5,1);
-    await pointer("up",0.65,0.5,0);
-    await wait(100);
-  };
-  await stroke();
-  await key("e");
-  await call({type:"click",x:0.5,y:0.5});
-  await key("Escape");
-  await until(()=>!document.querySelector("[data-native-picker]"),"Erase left a stroke behind");
-  await start();
-  await stroke();
-  assert((await submit()).includes("Viewport selection:"),"Missing drawing");
-  const bitmap = await createImageBitmap(files[1]);
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  context.drawImage(bitmap,0,0,100,50);
-  const [red,green,blue]=context.getImageData(50,25,1,1).data;
-  assert(blue>red+40 && blue>green+40, "Missing blue stroke in file");
-  bitmap.close();
-  assert((await call({type:"status"})).title==="1","Drawing clicked through");
-  await send("Draw, erase and exported ink verified");
   await start();
   await call({type:"new_tab"});
   await until(()=>!document.querySelector("[data-native-picker]"),"Tab switch left the picker running");

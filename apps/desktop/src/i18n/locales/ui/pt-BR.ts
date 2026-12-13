@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiPtBR: UiMessages = {
   browserUse: {
-    select: "Selecionar",
-    area: "Área",
-    draw: "Desenhar",
-    erase: "Apagar",
     add: "Anexar",
     cefDownloading: "Baixando o motor do navegador",
     cefInstalling: "Verificando e instalando o motor…",
@@ -85,7 +81,7 @@ export const uiPtBR: UiMessages = {
     screenshot: "Salvar captura",
     attachScreenshot: "Anexar captura",
     zoom: "Zoom",
-    tabLimit: "No máximo 3 abas. Feche uma para abrir outra.",
+    tabLimit: "No máximo 4 abas. Feche uma para abrir outra.",
   },
   phoneUse: {
     record: "Gravar tela",
@@ -175,8 +171,8 @@ export const uiPtBR: UiMessages = {
     starting: "Iniciando…",
     finding: "Procurando simuladores…",
     controls: "Controles do dispositivo",
-    sources: "Host de dispositivos",
-    follow: "Seguir projeto",
+    sources: "Fontes de dispositivos",
+    sourceHint: "Os dispositivos do host do projeto sempre aparecem primeiro. Selecione outros hosts para ver seus dispositivos quando conectados.",
     local: "Este computador",
     ime: "Permitir instalar o teclado de teste neste telefone para digitação",
     helper: "Ferramentas do dispositivo",
@@ -1944,6 +1940,8 @@ export const uiPtBR: UiMessages = {
     tree: "Árvore de arquivos do projeto",
   },
   workspaceTabs: {
+    recordWarning: "A gravação será interrompida. Salve o vídeo antes de fechar a janela.",
+    releaseWarning: "O agente retomará o controle do dispositivo.",
     label: "Visualizações do workspace",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiPtBR: UiMessages = {
     switchTitle: "Trocar workspace",
     switchTooltip: "Escolha qual workspace o painel lateral mostra; a conversa continua a mesma",
     usedByCurrent: "Usado por esta conversa",
-    viewing: "Em exibição",
+    viewing: "Outro espaço",
     worktree: "Worktree",
   },
   phone: {

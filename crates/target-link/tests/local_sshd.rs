@@ -1140,11 +1140,36 @@ mod workspace_operations {
             .target_id
             .clone()
             .unwrap();
-        core.register_phone_target(id, link.target());
+        core.register_phone_target(id.clone(), link.target());
         let device = json!({"platform":"android","id":serial});
-        core.phone_use(&task, json!({"type":"select","device":device}))
+        let sources = core
+            .phone_use(&task, json!({"type":"sources"}))
             .await
             .unwrap();
+        assert_eq!(sources["project"], json!(id));
+        // The private SSH server and this process can see the same serial.
+        // Discovery on either side must leave the current selection untouched.
+        let open = |target: serde_json::Value| json!({"type":"openDevice","target":target,"device":device,"boot":false});
+        core.phone_use(&task, open(json!(null))).await.unwrap();
+        for target in [json!(null), json!(id)] {
+            let inventory = core
+                .phone_use(&task, json!({"type":"discover","target":target}))
+                .await
+                .unwrap();
+            assert!(
+                inventory["devices"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|entry| entry["id"] == serial && entry["ready"] == true)
+            );
+        }
+        let sources = core
+            .phone_use(&task, json!({"type":"sources"}))
+            .await
+            .unwrap();
+        assert!(sources["current"].is_null());
+        core.phone_use(&task, open(json!(id))).await.unwrap();
         let mut video = core.phone_video(&task, device.clone()).await.unwrap();
         for tag in [1, 2] {
             let packet = tokio::time::timeout(Duration::from_secs(15), video.recv())

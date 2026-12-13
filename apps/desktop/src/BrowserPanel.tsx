@@ -1,3 +1,4 @@
+import { useWorkspaceStatus } from "./WorkspaceShell";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type WheelEvent, type PointerEvent } from "react";
 import { terminalActive, terminalClient, type OutputBatch } from "./terminalClient";
@@ -15,7 +16,7 @@ import { copyPendingText } from "./clipboard";
 import { exportAttachment } from "./attachmentExport";
 import { AppDialog, DialogButton } from "./AppDialog";
 import { BrowserButton, BrowserIcon } from "./BrowserButton";
-import { claimContextMenu, showContextMenu } from "./ContextMenu";
+import { claimContextMenu, showContextMenu, type ContextMenuEntry, type ContextMenuItem } from "./ContextMenu";
 import { InlineError } from "./InlineError";
 import { BrowserEngineProgress, useBrowserEngine, useNativeBounds } from "./BrowserEngine";
 import { BrowserComponentDialog, browserDependencies, engineChanged } from "./BrowserComponentDialog";
@@ -30,7 +31,8 @@ type Page = {
   disconnected?: boolean;
   embedded?: boolean;
   tab?: string;
-  tabs?: {id:string;title:string;profile?:string}[];
+  icon?: string;
+  tabs?: {id:string;title:string;profile?:string;icon?:string}[];
   open: boolean;
   manual: boolean;
   url?: string;
@@ -93,7 +95,7 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
 }) {
   const { t } = useI18n();
   const showError = (reason: unknown) => userFacingError(reason, t("browserUse.failed"));
-  const dock = usePreviewDock();
+  const dock = usePreviewDock(onHide);
   const [terminalServers, setTerminalServers] = useState<string[]>([]);
   const [page, setPage] = useState<Page>(emptyPage);
   const desktop = !remote && "__TAURI_INTERNALS__" in window;
@@ -120,6 +122,7 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
   }, [open, page.open, taskId, remote, local]);
   const [access,setAccess] = useState<Access>();
   const [preset,setPreset] = useState("");
+  const [fit, setFit] = useState<{width:number;height:number}>();
   const [rotated,setRotated] = useState(false);
   const [zoom,setZoom] = useState(100);
   const [appearance,setAppearance] = useState("");
@@ -194,12 +197,14 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
   const [missing, setMissing] = useState(false);
   const [promptText, setPromptText] = useState("");
   const [recording, setRecording] = useState(false);
+  const [recordTab, setRecordTab] = useState<string>();
   const [clip, setClip] = useState(() => unsavedRecordings.get(taskId));
   const stopRecording = useRef<(() => void) | null>(null);
   const image = useRef<HTMLImageElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const profileButton = useRef<HTMLButtonElement>(null);
-  const seenOpen = useRef(false);
+  const shell = useWorkspaceStatus("browser", true, recording ? "recording" : page.disconnected ? "error" : page.open ? "active" : undefined, open && recording ? "recording" : undefined);
+  const seenOpen = useRef<boolean | undefined>(undefined);
   const generation = useRef(0);
   const keyboard = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
@@ -207,9 +212,14 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
   const tail = useRef<{ type: string; args: InputArgs; tab?: string } | null>(null);
   const shared = Boolean(local && page.embedded);
   const canInput = shared || page.manual;
-  const native = Boolean(shared && open && !preparing && !access &&
-    !engineOpen && !page.dialog && !preset && zoom === 100 && profileName === null && importSite === null);
-  const nativeVisible = useNativeBounds(native, viewport, taskId, page.tab);
+  // Win32/X11 children belong to the main native handle for their lifetime.
+  const ownsSurface = !shell?.standalone || navigator.userAgent.includes("Macintosh");
+  const native = Boolean(ownsSurface && shared && page.open && open && !preparing);
+  useNativeBounds(native, viewport, taskId, page.tab);
+  const startRequested = page.recordRequest === true || (!!recordTab && recordTab === page.tab);
+  // Only the recorder consumes frames on a native tab. Visibility and focus
+  // changes never switch the display from Chromium to a JPEG.
+  const stream = open && !preparing && (!local || (shared && (!native || recording || startRequested)));
   const [editing, setEditing] = useState(false);
   const hold = shared && open && (editing || (!!mode && !native) || !!access || !!page.dialog ||
     profileName !== null || importSite !== null || engineOpen);
@@ -240,8 +250,15 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
   }, []);
 
   useEffect(() => {
-    if (!open) stopRecording.current?.();
-    if (!open) return;
+    if (!open) {
+      stopRecording.current?.();
+      setEngineOpen(false);
+      setAccess(undefined);
+      setProfileName(null);
+      setImportSite(null);
+      setMode(null);
+      return;
+    }
     let disposed = false;
     invoke<{ profiles: string[] }>("core_browser_use", { taskId, call: { type: "profiles" } })
       .then(result => { if (!disposed && Array.isArray(result.profiles)) setProfiles(result.profiles); })
@@ -261,7 +278,6 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
       const revision = generation.current;
       if (!document.hidden) {
         try {
-          const stream = open && !preparing && (!nativeVisible || recording || !page.image);
           const data = stream
             ? await invoke<ArrayBuffer>("core_browser_frame", { taskId, since })
             : await invoke<Page>("core_browser_use", { taskId, call: { type: "status" } });
@@ -271,17 +287,17 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
           cursor.current = next.pointer;
           quiet = next.image ? 0 : quiet + 1;
           if (next.loading) delay = 80;
-          else if (stream && next.open && (!native || recording)) delay = quiet < 5 ? 12 : quiet < 15 ? 30 : 65;
-          if (next.image || !next.open) {
+          else if (stream && next.open) delay = quiet < 5 ? 12 : quiet < 15 ? 30 : 65;
+          if (!stream || next.image || !next.open) {
             if (frameUrl.current) URL.revokeObjectURL(frameUrl.current);
             frameUrl.current = next.image?.startsWith("blob:") ? next.image : undefined;
           }
-          if (next.open && !seenOpen.current && !open) onAgentOpen(taskId);
+          if (next.open && (seenOpen.current === false || (!shell && !seenOpen.current)) && !open) onAgentOpen(taskId);
           seenOpen.current = next.open;
           setPage(previous => {
-            const current = !next.image && next.open && next.tab === previous.tab ? { ...next, image: previous.image } : next;
+            const current = stream && !next.image && next.open && next.tab === previous.tab ? { ...next, image: previous.image } : next;
             if (previous.disconnected === next.disconnected && previous.loading === next.loading && previous.embedded === next.embedded && previous.image === current.image && previous.open === next.open && previous.manual === next.manual &&
-              previous.url === next.url && previous.title === next.title && previous.tab === next.tab &&
+              previous.url === next.url && previous.title === next.title && previous.icon === next.icon && previous.tab === next.tab &&
               previous.canGoForward === next.canGoForward && previous.canGoBack === next.canGoBack &&
               previous.recordRequest === next.recordRequest && previous.dialog?.type === next.dialog?.type &&
               previous.dialog?.message === next.dialog?.message && previous.pointer?.x === next.pointer?.x &&
@@ -308,7 +324,7 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
     };
     void refresh();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [taskId, open, running, pending, recording, onAgentOpen, preparing, native, nativeVisible, !!page.image]);
+  }, [taskId, open, running, pending, onAgentOpen, stream, preparing]);
 
   useEffect(() => {
     if (preparing || !open || !page.open || recording || (mode && !native) || !viewport.current || typeof ResizeObserver === "undefined") return;
@@ -317,21 +333,28 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
       if (!entry) return;
       const sizes = preset ? preset.split("×").map(Number) : [entry.contentRect.width, entry.contentRect.height];
       if (rotated && preset) sizes.reverse();
+      const ratio = preset && native ? Math.min(entry.contentRect.width / sizes[0]!, entry.contentRect.height / sizes[1]!, 1) : 1;
+      if (ratio <= 0) return;
+      if (preset && native) setFit({ width: Math.round(sizes[0]! * ratio), height: Math.round(sizes[1]! * ratio) });
       const width = Math.round(sizes[0]! * 100 / zoom);
       const height = Math.round(sizes[1]! * 100 / zoom);
       if (width < 1 || height < 1) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        void invoke("core_browser_use", { taskId, call: { type: "resize", width, height, appearance, mobile: !!preset && preset !== "1440×900", expectedTab: page.tab } }).catch(() => {});
+        void invoke("core_browser_use", { taskId, call: { type: "resize", width, height, appearance, ...(native ? { scale: ratio * zoom / 100 } : {}), mobile: !!preset && preset !== "1440×900", expectedTab: page.tab } }).catch(() => {});
       }, 160);
     });
-    resize.observe(viewport.current);
+    resize.observe(viewport.current.parentElement!);
     return () => { resize.disconnect(); clearTimeout(timer); };
   }, [taskId, open, page.open, page.tab, recording, !!mode && !native, native, preset, rotated, zoom, appearance]);
 
-  async function command(type: string, args: Record<string, string | null> = {}) {
+  async function command(type: string, args: Record<string, string | null> = {}, confirmed = false): Promise<boolean> {
     // Stop polling the old picker before the active tab can change.
     const changesTab = type === "close" || type.endsWith("_tab");
+    if (changesTab && recording && shell && !confirmed) {
+      shell.leave(() => { void command(type, args, true); });
+      return false;
+    }
     if (changesTab || type === "navigate" || type === "history") setMode(null);
     ++generation.current;
     setPending(true);
@@ -408,16 +431,34 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
   }
 
   useEffect(() => {
-    if (!open || !page.open || preparing || legacy) { stopRecording.current?.(); return; }
+    if (!open || !page.open || preparing || legacy || (recordTab && recordTab !== page.tab)) {
+      setRecordTab(undefined);
+      stopRecording.current?.();
+      return;
+    }
     if (page.recordRequest === false && stopRecording.current) stopRecording.current();
-    if (page.recordRequest !== true || stopRecording.current || !page.image) return;
+    if (!startRequested || stopRecording.current || !page.image) return;
     const img = image.current;
     if (!img) return;
-    const start = () => { if (!stopRecording.current) toggleRecording(); };
+    const start = () => {
+      setRecordTab(undefined);
+      if (!stopRecording.current) toggleRecording();
+    };
     if (img.complete && img.naturalWidth) start();
     else img.addEventListener("load", start, { once: true });
     return () => img.removeEventListener("load", start);
-  }, [open, page.open, page.tab, page.recordRequest, !!page.image, loading.pending]);
+  }, [open, page.open, page.tab, page.recordRequest, startRequested, recordTab, !!page.image, loading.pending, preparing, legacy]);
+
+  useEffect(() => {
+    if (!open || !startRequested || recording) return;
+    const timer = setTimeout(() => {
+      if (stopRecording.current) return;
+      setRecordTab(undefined);
+      if (page.recordRequest) reportRecording(false);
+      setError(t("browserUse.recordFailed"));
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [open, startRequested, recording, taskId, page.tab, page.recordRequest, t]);
 
   async function respondToDialog(accept: boolean) {
     try {
@@ -435,6 +476,10 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
       return;
     }
     setError("");
+    if (native && !image.current) {
+      setRecordTab(page.tab);
+      return;
+    }
     try {
       stopRecording.current = startPreviewRecording(() => image.current, result => {
         stopRecording.current = null;
@@ -510,6 +555,13 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
     } catch (reason) { setError(showError(reason)); }
   }
 
+  useEffect(() => {
+    if (!open || !shell?.server.current || preparing || pending || legacy || (page.open && !canInput)) return;
+    const url = shell.server.current;
+    shell.server.current = undefined;
+    void command("navigate", { url });
+  }, [open, shell?.server, preparing, pending, legacy, page.open, canInput]);
+
   function navigate(event: FormEvent) {
     event.preventDefault();
     const url = addressUrl(address ?? page.url ?? "");
@@ -519,15 +571,42 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
     }
   }
 
+  async function browserMenu(event: MouseEvent<HTMLButtonElement>, entries: ContextMenuEntry[]) {
+    const anchor = event.currentTarget;
+    if (!native) return showContextMenu(event, entries, anchor);
+    claimContextMenu(event);
+    const { left, bottom } = anchor.getBoundingClientRect();
+    const tab = page.tab;
+    const valid = () => anchor.isConnected && previousTab.current === tab;
+    try {
+      // OS menus can overlap the separate CEF surface without hiding it.
+      const [{ Menu }, { LogicalPosition }] = await Promise.all([
+        import("@tauri-apps/api/menu"), import("@tauri-apps/api/dpi"),
+      ]);
+      if (!valid()) return;
+      const menu = await Menu.new({
+        items: entries.filter((entry, index) => entry !== "separator" || entries.slice(0, index).some(Boolean)).filter((entry): entry is ContextMenuItem | "separator" => !!entry).map(entry => entry === "separator"
+          ? { item: "Separator" as const }
+          : { text: entry.label, enabled: !entry.disabled, action: () => {
+              if (valid()) void entry.onSelect();
+            } }),
+      });
+      try {
+        if (valid()) await menu.popup(new LogicalPosition(left, bottom + 4));
+      } finally {
+        await menu.close();
+      }
+    } catch (reason) {
+      if (valid()) setError(showError(reason));
+    }
+  }
+
   if (!open) return null;
   if (preparing || legacy) return <aside style={dock.style} className="browser-panel" aria-label={t("browserUse.title")}>
-    <header className="browser-panel-header">
+    {!shell && <header className="browser-panel-header">
       {onWorkspaceTab ? <WorkspaceTabs value="browser" onChange={onWorkspaceTab} onBrowser={() => {}} onPhone={onPhone} /> : <strong>{t("browserUse.title")}</strong>}
-      <div className="browser-buttons">
-        {dock.controls}
-        <BrowserButton icon="close" label={t("browserUse.hide")} onClick={onHide} />
-      </div>
-    </header>
+      {dock.controls}
+    </header>}
     {preparing ? <BrowserEngineProgress {...engine} /> : <div className="browser-engine-wait">
       <strong>{t("browserUse.agentPage")}</strong>
       {page.tabs?.map(tab => <DialogButton key={tab.id} disabled={pending} onClick={() => void command("switch_tab", { id: tab.id })}>{tab.title || t("browserUse.newTab")}</DialogButton>)}
@@ -577,27 +656,21 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
       setMode(null);
     }
   }}>
-    <header className="browser-panel-header">
+    {!shell && <header className="browser-panel-header">
       {onWorkspaceTab ? <WorkspaceTabs value="browser" onChange={onWorkspaceTab} onBrowser={() => {}} onPhone={onPhone} /> : <strong>{t("browserUse.title")}</strong>}
-      {(page.tab || page.open) && <div className="preview-tabs">
-        <TabBar label={t("browserUse.title")} selected={page.tab} onSelect={id=>{if(!pending&&id!==page.tab)void command("switch_tab",{id});}}
-          items={[...(page.tabs??[]),{id:page.tab??"",title:page.title||page.url}].sort((a,b)=>a.id.localeCompare(b.id)).map(tab=>({
-            id:tab.id,label:tab.title||t("browserUse.newTab"),close:{label:t("browserUse.closePage"),disabled:pending,onClose:()=>void command("close_tab",{id:tab.id})}
-          }))}/>
-        <BrowserButton icon="plus" label={t("browserUse.newTab")} tooltip={tabsFull ? t("browserUse.tabLimit") : undefined}
-          disabled={pending || tabsFull} onClick={()=>void command("new_tab")} />
-      </div>}
-      <div className="browser-buttons">
-        {page.open && !shared && <BrowserButton icon={page.manual ? "release" : "control"} label={controlLabel}
-          className="browser-control" aria-pressed={page.manual} disabled={pending}
-          onClick={() => void command(page.manual ? "release" : "takeover")}>
-          <span>{controlLabel}</span>
-        </BrowserButton>}
-        <BrowserButton ref={settings} icon="agent" label={t("browserUse.access")} onClick={()=>void permissions()}/>
-        {dock.controls}
-        <BrowserButton icon="close" label={t("browserUse.hide")} onClick={onHide} />
-      </div>
-    </header>
+      {dock.controls}
+    </header>}
+    {(page.tab || page.open) && <div className="preview-tabs workspace-toolbar">
+      <TabBar label={t("browserUse.title")} selected={page.tab} onSelect={id=>{if(!pending&&id!==page.tab)void command("switch_tab",{id});}}
+        items={[...(page.tabs??[]),{id:page.tab??"",title:page.title||page.url,icon:page.icon}].sort((a,b)=>a.id.localeCompare(b.id)).map(tab=>({
+          id:tab.id,label:tab.title||t("browserUse.newTab"), tooltip:tab.title || t("browserUse.newTab"),
+          icon: tab.id === page.tab && page.loading ? <span className="browser-tab-loading" aria-hidden="true"/> :
+            tab.icon?.startsWith("data:image/") ? <img className="browser-site-icon" alt="" src={tab.icon}/> : <BrowserIcon icon="globe"/>,
+          close:{label:t("browserUse.closePage"),disabled:pending,onClose:()=>void command("close_tab",{id:tab.id})}
+        }))}/>
+      <BrowserButton icon="plus" label={t("browserUse.newTab")} tooltip={tabsFull ? t("browserUse.tabLimit") : undefined}
+        disabled={pending || tabsFull} onClick={()=>void command("new_tab")} />
+    </div>}
     {page.dialog && canInput && open && !modal && !access && !engineOpen && <AppDialog
       title={page.dialog.type === "beforeunload" ? t("browserUse.leaveTitle") : t("browserUse.dialogFrom", { site: dialogSite })}
       onCancel={() => void respondToDialog(page.dialog?.type === "alert")} onSubmit={() => void respondToDialog(true)}
@@ -622,7 +695,7 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
         <label key={scope}><input type="checkbox" checked={access[scope]} onChange={e=>void permissions(scope,e.target.checked)}/>
           {t(`browserUse.${scope}`)} {scope==="profile"&&page.profile}</label>)}</div>
     </AppDialog>}
-    <div className="browser-toolbar">
+    <div className="browser-toolbar workspace-toolbar">
       <form className="browser-address" aria-busy={!!page.loading} onSubmit={navigate}>
         <div className="browser-buttons">
           <BrowserButton icon="back" label={t("browserUse.back")} disabled={pending || !canInput || !page.canGoBack}
@@ -642,10 +715,16 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
           {address !== null && <BrowserButton icon="enter" label={t("browserUse.go")} type="submit" disabled={!canNavigate || !destination} />}
         </div>
       </form>
-      {(!remote || canImport || page.open || clip) && <div className="browser-tools">
+      <div className="browser-tools">
+        {page.open && !shared && <BrowserButton icon={page.manual ? "release" : "control"} label={controlLabel}
+          className="browser-control" aria-pressed={page.manual} disabled={pending}
+          onClick={() => void command(page.manual ? "release" : "takeover")}>
+          <span>{controlLabel}</span>
+        </BrowserButton>}
+
         {(!remote || canImport) && <BrowserButton ref={profileButton} icon="profile" label={`${t("browserUse.profile")} · ${profileLabel}`}
           className="browser-profile" aria-haspopup="menu" disabled={pending || (page.open && !canImport)} onClick={event => {
-            showContextMenu(event, [
+            void browserMenu(event, [
               !remote && {
                 label: t("browserUse.temporary"), hint: !page.profile ? "✓" : undefined,
                 disabled: page.open || !page.profile, onSelect: () => { void command("profile", { name: null }); },
@@ -662,36 +741,39 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
               canImport && {
                 label: t("browserUse.import"), onSelect: () => { setError(""); setImportReview(false); setImportSite(page.url?.match(/^https?:\/\/([^/:?#]+)/i)?.[1] ?? ""); },
               },
-            ], event.currentTarget);
+            ]);
           }}>
           <span>{profileLabel}</span><BrowserIcon icon="chevron" />
         </BrowserButton>}
         <div className="browser-buttons browser-page-tools">
-          {(native || page.image) && <BrowserButton icon="inspect" label={t("browserUse.inspect")} aria-pressed={!!mode} disabled={pending}
-            onClick={event => {
-              // WebKit does not focus clicked buttons. Keep Escape in the sidebar.
-              if (!mode) event.currentTarget.focus({ preventScroll: true });
-              setMode(mode ? null : "element");
-            }} />}
+          {(native || page.image) && (["element", "region"] as const).map(tool =>
+            <BrowserButton key={tool} icon={tool === "element" ? "inspect" : "region"}
+              label={t(tool === "element" ? "browserUse.inspect" : "browserUse.region")}
+              aria-pressed={mode === tool} disabled={pending} onClick={event => {
+                // WebKit does not focus clicked buttons. Keep Escape in the sidebar.
+                event.currentTarget.focus({ preventScroll: true });
+                setMode(mode === tool ? null : tool);
+              }} />)}
           {recording && <BrowserButton icon="stop" className="browser-record"
             label={t("browserUse.stopRecording")} aria-pressed={recording}
             onClick={toggleRecording} />}
           {clip && <BrowserButton icon="download" label={t("browserUse.saveRecording")} onClick={() => void saveRecording()} />}
           {/* As in the device panel: the button attaches when there is a composer, the menu also saves. */}
-          {page.image && <BrowserButton icon="screenshot" label={t(onAttach ? "browserUse.attachScreenshot" : "browserUse.screenshot")}
+          {(native || page.image) && <BrowserButton icon="screenshot" label={t(onAttach ? "browserUse.attachScreenshot" : "browserUse.screenshot")}
             disabled={pending} onClick={() => void screenshot(Boolean(onAttach))} />}
           {page.open && <BrowserButton icon="display" label={t("browserUse.viewport")} aria-expanded={options}
             aria-pressed={options || !!preset || zoom !== 100} onClick={() => { setMode(null); setOptions(!options); }} />}
-          {page.open && <BrowserButton icon="more" label={t("browserUse.more")} aria-haspopup="menu" disabled={pending}
-            onClick={event => showContextMenu(event, [
-              !!page.image && !recording && { label: t("browserUse.record"), onSelect: toggleRecording },
-              { label: t("historyBrowser.search"), disabled: !canInput, onSelect: showSearch },
-              !!onAttach && { label: t("browserUse.screenshot"), onSelect: () => screenshot(false) },
+          <BrowserButton ref={settings} icon="more" label={t("browserUse.more")} aria-haspopup="menu" disabled={pending}
+            onClick={event => void browserMenu(event, [
+              page.open && (native || !!page.image) && !recording && !startRequested && { label: t("browserUse.record"), onSelect: toggleRecording },
+              page.open && { label: t("historyBrowser.search"), disabled: !canInput, onSelect: showSearch },
+              page.open && !!onAttach && { label: t("browserUse.screenshot"), onSelect: () => screenshot(false) },
               "separator",
-              { label: t("browserUse.closePage"), onSelect: () => { void command("close"); } },
-            ], event.currentTarget)} />}
+              { label: t("browserUse.access"), onSelect: () => void permissions() },
+              page.open && { label: t("browserUse.closePage"), onSelect: () => { void command("close"); } },
+            ])} />
         </div>
-      </div>}
+      </div>
     </div>
     {page.open ? options && <div className="preview-options">
       <select aria-label={t("browserUse.viewport")} value={preset} onChange={e=>{ setPreset(e.target.value); if (!e.target.value) setRotated(false); }}>
@@ -751,15 +833,14 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
       {error && <InlineError>{error}</InlineError>}
     </AppDialog>}
     <div className="browser-stage">
-      <div ref={viewport} className={`browser-viewport${canInput ? " manual" : ""}`}>
-        {/* Keep the backing surface painted when AppKit reorders the owner on a toolbar click. */}
-        {native && page.image && <img className="browser-backdrop" alt="" draggable={false} src={page.image} />}
-        {mode && native && page.tab && <NativeBrowserPicker key={page.tab} taskId={taskId} tab={page.tab}
+      <div ref={viewport} style={native && preset && fit ? { ...fit, margin: "auto", flex: "none" } : undefined} className={`browser-viewport${canInput ? " manual" : ""}`}>
+        {native && stream && page.image && <img hidden ref={image} alt="" src={page.image} />}
+        {mode && native && page.tab && <NativeBrowserPicker tool={mode} key={page.tab} taskId={taskId} tab={page.tab}
           close={() => setMode(null)} onAttach={onAttach} onError={reason => setError(showError(reason))} />}
-        {mode && !native && page.image && <BrowserPicker key={page.tab} taskId={taskId} tab={page.tab} embedded={page.embedded}
-          frame={page.image} tool={mode} change={setMode} close={() => setMode(null)} onAttach={onAttach}
+        {mode && !native && page.image && <BrowserPicker key={JSON.stringify([page.tab, mode])} taskId={taskId} tab={page.tab} embedded={page.embedded}
+          frame={page.image} tool={mode} close={() => setMode(null)} onAttach={onAttach}
           onScroll={canInput ? scrollPage : undefined} onError={reason => setError(showError(reason))} />}
-        {page.image && !loading.pending && <div hidden={native || !!mode} className="browser-canvas"><img ref={image} draggable={false} src={page.image}
+        {!native && page.image && !loading.pending && <div hidden={!!mode} className="browser-canvas"><img ref={image} draggable={false} src={page.image}
           alt={page.title || t("browserUse.viewport")}
           onPointerDown={event => {
             if (!mode && canInput && !pending && !pointer.current && event.button <= 2) {

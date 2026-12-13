@@ -329,6 +329,16 @@ pub enum Call {
     Tools,
     SetupReader,
     Sources,
+    /// Passive discovery must not restore or replace the active attachment.
+    Discover {
+        target: Option<TargetId>,
+    },
+    /// One UI operation so another reader cannot observe a half-switched host.
+    OpenDevice {
+        target: Option<TargetId>,
+        device: DeviceRef,
+        boot: bool,
+    },
     Source {
         target: Option<TargetId>,
         follow: bool,
@@ -439,7 +449,13 @@ impl Core {
             .remove(id);
     }
 
-    pub async fn phone_use(&self, task: &TaskId, request: Value) -> Result<Value, String> {
+    pub async fn phone_use(&self, task: &TaskId, mut request: Value) -> Result<Value, String> {
+        let expected = request
+            .as_object_mut()
+            .and_then(|args| args.remove("expectedTarget"))
+            .map(serde_json::from_value::<Option<TargetId>>)
+            .transpose()
+            .map_err(|e| e.to_string())?;
         let call: Call = serde_json::from_value(request).map_err(|err| err.to_string())?;
         if matches!(call, Call::Status) {
             let session = self.phone_use.sessions.lock().await.get(task).cloned();
@@ -461,6 +477,56 @@ impl Core {
             .ok_or("Conversation unavailable.")?
             .workspace;
         let session = self.phone_use.session(task).await;
+        if let Call::Discover { target } = call {
+            let driver = self.phone_use.driver(target.as_ref())?;
+            return tokio::time::timeout(std::time::Duration::from_secs(15), driver.list())
+                .await
+                .map_err(|_| "Device discovery timed out.".to_owned());
+        }
+        if let Call::OpenDevice {
+            target,
+            device,
+            boot,
+        } = call
+        {
+            let device = device.normalized()?;
+            let mut source = session.source.write().await;
+            let driver = self.phone_use.driver(target.as_ref())?;
+            let changed = source.resolve(&workspace) != target.as_ref();
+            if changed {
+                if session
+                    .attachment()
+                    .as_ref()
+                    .is_some_and(|a| a.access.owner() == Some(session.id))
+                {
+                    return Err("Release manual control before switching hosts.".into());
+                }
+                session.permission.allow(false);
+                self.revoke_phone_use(task).await;
+            }
+            let action = if boot {
+                Call::Boot { device }
+            } else {
+                Call::Select { device }
+            };
+            let project = target == workspace.target_id;
+            // Select/boot binds only after success. A failed launch leaves the old
+            // driver and attachment together, with its Agent grant revoked.
+            let result = session
+                .execute(
+                    &driver,
+                    Path::new(if project { workspace.path.as_str() } else { "" }),
+                    action,
+                    false,
+                )
+                .await?;
+            *source = if project {
+                DeviceSource::Project
+            } else {
+                DeviceSource::Host(target)
+            };
+            return Ok(result);
+        }
         if let Call::Source { target, follow } = call {
             let mut source = session.source.write().await;
             if !follow {
@@ -480,16 +546,45 @@ impl Core {
         let source = session.source.read().await;
         let target = source.resolve(&workspace);
         if matches!(call, Call::Sources) {
-            let remotes = self
+            let targets: Vec<_> = self
                 .phone_use
                 .remote
                 .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            return Ok(
-                json!({"targets":remotes.keys().collect::<Vec<_>>(),"current":target,"follow":matches!(*source,DeviceSource::Project)}),
-            );
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .keys()
+                .cloned()
+                .collect();
+            // Detached windows may see display names, never SSH connection settings.
+            let mut names = BTreeMap::new();
+            if !targets.is_empty()
+                && let Ok(saved) = self.execution_targets().await
+            {
+                for host in saved.targets.targets {
+                    if targets.contains(&host.target_id) {
+                        names.insert(host.target_id, host.display_name);
+                    }
+                }
+            }
+            return Ok(json!({
+                "targets":targets, "names":names, "current":target, "project":workspace.target_id,
+                "follow":matches!(*source,DeviceSource::Project)
+            }));
         }
-        let adapter = self.phone_use.driver(target)?;
+        if expected.as_ref().is_some_and(|id| id.as_ref() != target) {
+            return Err("The active device host changed.".into());
+        }
+        let adapter = match self.phone_use.driver(target) {
+            Ok(driver) => driver,
+            // An offline host cannot perform shutdown, but we can still detach locally.
+            Err(_) if matches!(call, Call::Close { shutdown: false }) => {
+                session.permission.allow(false);
+                self.revoke_phone_use(task).await;
+                let mut state = session.state.lock().await;
+                session.unbind(&mut state, false)?;
+                return Ok(session.status(&state));
+            }
+            Err(error) => return Err(error),
+        };
         let root = if target == workspace.target_id.as_ref() {
             &workspace.path
         } else {
@@ -505,9 +600,14 @@ impl Core {
             let state = session.state.lock().await;
             return Ok(session.status(&state));
         }
-        session
+        let listing = matches!(call, Call::List);
+        let mut result = session
             .execute(&adapter, Path::new(root), call, false)
-            .await
+            .await?;
+        if listing {
+            result["target"] = json!(target);
+        }
+        Ok(result)
     }
 
     /// H.264 preview packets of the device this conversation shows; see `video`.

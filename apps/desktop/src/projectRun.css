@@ -1,6 +1,5 @@
 .project-run-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; font-size: calc(13px * var(--ui-scale, 1)); }
-.project-run-controls { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--review-border); }
-.project-run-label { flex: 1; min-width: 0; color: var(--review-muted); font-size: calc(12px * var(--ui-scale, 1)); }
+.project-run-label { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-run-agent { position: relative; display: flex; align-items: center; flex: none; }
 .project-run-refresh { width: calc(28px * var(--ui-scale, 1)); flex: none; }
 .project-run-controls > button > svg, .project-run-command > svg { width: calc(16px * var(--ui-scale, 1)); height: calc(16px * var(--ui-scale, 1)); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -38,3 +37,10 @@
 @media (hover: none) { .project-run-item-actions button { opacity: 1; } }
 
 .project-run-directories--empty { display: flex; min-height: 0; padding: 0; }
+.project-run-panel[data-expanded] > :is(.project-run-controls,.project-run-directories) { display: none; }
+.project-run-output { position: relative; min-height: min(150px, 40%); }
+.run-resize { position: absolute; z-index: 1; inset: -4px 0 auto; height: 8px; touch-action: none; cursor: row-resize; }
+.run-resize:is(:hover,:focus-visible) { background: color-mix(in srgb, var(--muted) 25%, transparent); }
+.project-run-console-bar .run-open-server { border: 0; color: var(--green); font-size: 12px; }
+.review-panel .project-run-console-bar .project-run-stop svg { width: 14px; height: 14px; }
+.project-run-row .project-run-item-actions button[aria-haspopup] { opacity: 1; }

@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiZhTW: UiMessages = {
   browserUse: {
-    select: "選取",
-    area: "框選",
-    draw: "畫筆",
-    erase: "擦除",
     add: "附加",
     cefDownloading: "正在下載瀏覽器核心",
     cefInstalling: "正在驗證並安裝瀏覽器核心…",
@@ -85,7 +81,7 @@ export const uiZhTW: UiMessages = {
     screenshot: "儲存截圖",
     attachScreenshot: "附加截圖",
     zoom: "縮放",
-    tabLimit: "最多 3 個分頁，關閉一個後才能新增。",
+    tabLimit: "最多 4 個分頁，關閉一個後才能新增。",
   },
   phoneUse: {
     record: "錄製畫面",
@@ -176,7 +172,7 @@ export const uiZhTW: UiMessages = {
     finding: "正在尋找模擬器…",
     controls: "裝置控制",
     sources: "裝置來源",
-    follow: "跟隨專案",
+    sourceHint: "目前專案所在主機的裝置一律優先顯示。勾選其他主機，連線後即可在裝置頁查看其裝置。",
     local: "本機",
     ime: "允許在此手機安裝測試鍵盤以輸入文字",
     helper: "裝置相依工具",
@@ -1944,6 +1940,8 @@ export const uiZhTW: UiMessages = {
     tree: "專案檔案樹",
   },
   workspaceTabs: {
+    recordWarning: "繼續將停止錄影。關閉視窗前，請先儲存影片。",
+    releaseWarning: "繼續將把裝置控制權交還給 Agent。",
     label: "工作區檢視",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiZhTW: UiMessages = {
     switchTitle: "切換工作區",
     switchTooltip: "選擇右側查看的工作區，聊天對話保持不變",
     usedByCurrent: "當前對話使用",
-    viewing: "正在查看",
+    viewing: "其他工作區",
     worktree: "Worktree",
   },
   phone: {

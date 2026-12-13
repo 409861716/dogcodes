@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiEs: UiMessages = {
   browserUse: {
-    select: "Elegir",
-    area: "Área",
-    draw: "Dibujar",
-    erase: "Borrar",
     add: "Adjuntar",
     cefDownloading: "Descargando motor del navegador",
     cefInstalling: "Verificando e instalando el motor…",
@@ -85,7 +81,7 @@ export const uiEs: UiMessages = {
     screenshot: "Guardar captura",
     attachScreenshot: "Adjuntar captura",
     zoom: "Zoom",
-    tabLimit: "Hasta 3 pestañas. Cierra una para abrir otra.",
+    tabLimit: "Hasta 4 pestañas. Cierra una para abrir otra.",
   },
   phoneUse: {
     record: "Grabar pantalla",
@@ -175,8 +171,8 @@ export const uiEs: UiMessages = {
     starting: "Iniciando…",
     finding: "Buscando simuladores…",
     controls: "Controles del dispositivo",
-    sources: "Host de dispositivos",
-    follow: "Seguir el proyecto",
+    sources: "Fuentes de dispositivos",
+    sourceHint: "Los dispositivos del equipo del proyecto siempre aparecen primero. Selecciona otros equipos para ver sus dispositivos al conectarlos.",
     local: "Este equipo",
     ime: "Permitir instalar el teclado de prueba en este teléfono para escribir texto",
     helper: "Herramientas del dispositivo",
@@ -1944,6 +1940,8 @@ export const uiEs: UiMessages = {
     tree: "Árbol de archivos del proyecto",
   },
   workspaceTabs: {
+    recordWarning: "Se detendrá la grabación. Guarda el vídeo antes de cerrar la ventana.",
+    releaseWarning: "El agente recuperará el control del dispositivo.",
     label: "Vistas del espacio de trabajo",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiEs: UiMessages = {
     switchTitle: "Cambiar espacio de trabajo",
     switchTooltip: "Elige qué espacio de trabajo muestra el panel lateral; la conversación no cambia",
     usedByCurrent: "Usado por esta conversación",
-    viewing: "Viendo",
+    viewing: "Otro espacio",
     worktree: "Worktree",
   },
   phone: {

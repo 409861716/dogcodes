@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiZhCN: UiMessages = {
   browserUse: {
-    select: "选择",
-    area: "框选",
-    draw: "画笔",
-    erase: "擦除",
     add: "附加",
     cefDownloading: "正在下载浏览器内核",
     cefInstalling: "正在校验并安装浏览器内核…",
@@ -85,7 +81,7 @@ export const uiZhCN: UiMessages = {
     screenshot: "保存截图",
     attachScreenshot: "附加截图",
     zoom: "缩放",
-    tabLimit: "最多 3 个标签页，关闭一个后才能新建。",
+    tabLimit: "最多 4 个标签页，关闭一个后才能新建。",
   },
   phoneUse: {
     record: "录制屏幕",
@@ -176,7 +172,7 @@ export const uiZhCN: UiMessages = {
     finding: "正在查找模拟器…",
     controls: "设备控制",
     sources: "设备来源",
-    follow: "跟随项目",
+    sourceHint: "当前项目所在主机的设备始终优先显示。勾选其他主机，连接后即可在设备页查看它们的设备。",
     local: "本机",
     ime: "允许在此真机安装测试键盘以输入文字",
     helper: "设备依赖检查",
@@ -1944,6 +1940,8 @@ export const uiZhCN: UiMessages = {
     tree: "项目文件树",
   },
   workspaceTabs: {
+    recordWarning: "继续将停止录屏。关闭窗口前，请先保存录像。",
+    releaseWarning: "继续将把设备控制权交还给 Agent。",
     label: "工作区视图",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiZhCN: UiMessages = {
     switchTitle: "切换工作区",
     switchTooltip: "选择右侧查看的工作区，聊天会话保持不变",
     usedByCurrent: "当前会话使用",
-    viewing: "正在查看",
+    viewing: "其他工作区",
     worktree: "Worktree",
   },
   phone: {

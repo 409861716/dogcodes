@@ -81,6 +81,8 @@ struct Page {
     id: String,
     title: String,
     last_url: Option<String>,
+    icon: Option<String>,
+    icon_url: Option<String>,
     tabs: BTreeMap<String, Box<Page>>,
     browser: Option<Browser>,
     profile: Option<(String, PathBuf)>,
@@ -109,6 +111,7 @@ enum Action {
     NativeLayout {
         rect: [i32; 4],
         owner: u32,
+        parent: Option<u64>,
     },
     Frame {
         since: Option<u64>,
@@ -119,6 +122,7 @@ enum Action {
         #[serde(default)]
         mobile: bool,
         appearance: Option<String>,
+        scale: Option<f64>,
     },
     Profiles,
     Dependencies,
@@ -694,7 +698,7 @@ impl Page {
     }
 
     fn tab_state(&self) -> Value {
-        json!({"id":self.id,"title":self.title,"profile":self.profile.as_ref().map(|v|&v.0)})
+        json!({"id":self.id,"title":self.title,"icon":self.icon,"profile":self.profile.as_ref().map(|v|&v.0)})
     }
 
     async fn close(&mut self) {
@@ -704,6 +708,8 @@ impl Page {
             browser.close().await;
         }
         self.title.clear();
+        self.icon = None;
+        self.icon_url = None;
         self.last_url = None;
         self.reset_recording();
         self.manual = false;
@@ -783,6 +789,17 @@ impl Page {
             "tab":self.id,"tabs":tabs,"open":true,"manual":self.manual,"url":metadata["url"],"title":metadata["title"],
             "width":width,"height":height,"profile":profile,"embedded":browser.embedded(),
         });
+        if metadata["readyState"] == "complete" {
+            let url = metadata["icon"].as_str();
+            if url != self.icon_url.as_deref() {
+                self.icon_url = url.map(str::to_owned);
+                self.icon = match url {
+                    Some(url) => browser.cached_icon(url).await,
+                    None => None,
+                };
+            }
+        }
+        result["icon"] = json!(self.icon);
         result["recordRequest"] = json!(self.record_request);
         if image {
             browser.preview(&mut result, since).await?;
@@ -927,6 +944,7 @@ impl TaskBrowser {
             && let Some(data) = result.as_object_mut()
         {
             data.remove("tabs");
+            data.remove("icon");
             data.remove("tab");
         }
         Ok(result)
@@ -1182,13 +1200,20 @@ impl TaskBrowser {
                 height,
                 mobile,
                 appearance,
+                scale,
             } if agent.is_none() || !page.manual => {
                 if page.browser.is_none() {
                     return Err("Open a page first.".into());
                 }
                 if let Some(browser) = &mut page.browser
                     && browser
-                        .resize(width, height, mobile, appearance.as_deref().unwrap_or(""))
+                        .resize(
+                            width,
+                            height,
+                            mobile,
+                            appearance.as_deref().unwrap_or(""),
+                            scale.unwrap_or(1.0),
+                        )
                         .await?
                 {
                     page.preview_active = false;
@@ -1196,7 +1221,11 @@ impl TaskBrowser {
                 }
                 return Ok(json!({"ok":true}));
             }
-            Action::NativeLayout { rect, owner } if agent.is_none() => {
+            Action::NativeLayout {
+                rect,
+                owner,
+                parent,
+            } if agent.is_none() => {
                 if !can_input && rect[2] > 0 && rect[3] > 0 {
                     return Err("The Agent has browser control.".into());
                 }
@@ -1212,7 +1241,10 @@ impl TaskBrowser {
                         return Err("Invalid layout".into());
                     }
                     return browser
-                        .call("DogCodes.layout", json!({"rect":rect,"owner":owner}))
+                        .call(
+                            "DogCodes.layout",
+                            json!({"rect":rect,"owner":owner,"parent":parent}),
+                        )
                         .await;
                 }
                 return Ok(json!({}));

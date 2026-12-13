@@ -9,11 +9,12 @@ const tabs: { id: WorkspaceTab; label: string; path: string }[] = [
 ];
 
 // Every tab shows only its icon, with its name in the tooltip, whichever tab is selected.
-export function WorkspaceTabs({ value, onChange, onBrowser, onPhone }: {
+export function WorkspaceTabs({ value, onChange, onBrowser, onPhone, indicators }: {
   value: WorkspaceTab | "browser" | "phone";
   onChange: (tab: WorkspaceTab) => void;
   onBrowser?: () => void;
   onPhone?: () => void;
+  indicators?: Partial<Record<string, string>>;
 }) {
   const extra = [
     { id: "browser", label: "browserUse.title", enabled: onBrowser,
@@ -24,7 +25,7 @@ export function WorkspaceTabs({ value, onChange, onBrowser, onPhone }: {
   return <TabBar iconOnly className="workspace-tabs" label={t("workspaceTabs.label")} selected={value}
     onSelect={id => { if (id === "browser") onBrowser?.(); else if (id === "phone") onPhone?.(); else onChange(id as WorkspaceTab); }}
     items={[...tabs, ...extra.filter(item => item.enabled)].map(({ id, label, path }) => ({
-      id, label: t(label),
+      id, status: indicators?.[id], label: t(label),
       icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>,
     }))} />;
 }

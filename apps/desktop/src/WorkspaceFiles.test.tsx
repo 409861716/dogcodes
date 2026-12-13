@@ -27,6 +27,12 @@ it("loads multiple roots lazily and previews highlighted source", async () => {
     expect(container.querySelector('.hljs-keyword')?.textContent).toBe("const");
     const watches = invoke.mock.calls.filter(([command]) => command === "core_workspace_watch");
     const srcWatch = watches.find(([, args]) => args.root === 0 && args.path === "src")![1];
+    const previewWatch = watches.filter(([, args]) => args.root === 0 && args.path === "src").at(-1)![1];
+    const reads = () => invoke.mock.calls.filter(([name]) => name === "core_workspace_preview").length;
+    const initialReads = reads();
+    await act(async () => previewWatch.changes.onmessage({ kind: "invalidated" }));
+    expect(reads()).toBe(initialReads + 1);
+    expect(container.querySelector('.hljs-keyword')?.textContent).toBe("const");
     const before = invoke.mock.calls.filter(([command]) => command === "core_workspace_directory").length;
     await act(async () => srcWatch.changes.onmessage({ kind: "invalidated" }));
     expect(invoke.mock.calls.filter(([command]) => command === "core_workspace_directory")).toHaveLength(before + 1);

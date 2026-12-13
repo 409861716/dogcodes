@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 // every other locale in ./ui implements UiMessages.
 export const uiEn = {
   browserUse: {
-    select: "Select",
-    area: "Region",
-    draw: "Draw",
-    erase: "Erase",
     add: "Attach",
     cefDownloading: "Downloading browser engine",
     cefInstalling: "Verifying and installing browser engine…",
@@ -85,7 +81,7 @@ export const uiEn = {
     screenshot: "Save screenshot",
     attachScreenshot: "Attach screenshot",
     zoom: "Zoom",
-    tabLimit: "Up to 3 tabs. Close one to open another.",
+    tabLimit: "Up to 4 tabs. Close one to open another.",
   },
   phoneUse: {
     record: "Record screen",
@@ -175,8 +171,8 @@ export const uiEn = {
     starting: "Starting…",
     finding: "Finding simulators…",
     controls: "Device controls",
-    sources: "Device host",
-    follow: "Follow project",
+    sources: "Device sources",
+    sourceHint: "Devices on the project host always appear first. Select additional hosts to see their devices when connected.",
     local: "This computer",
     ime: "Allow installation of the test keyboard on this phone for text input",
     helper: "Device dependencies",
@@ -1944,6 +1940,8 @@ export const uiEn = {
     tree: "Project file tree",
   },
   workspaceTabs: {
+    recordWarning: "Continuing will stop recording. Save your clip before closing this window.",
+    releaseWarning: "Continuing will return control of the device to the agent.",
     label: "Workspace views",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiEn = {
     switchTitle: "Switch workspace",
     switchTooltip: "Choose which workspace the side panel shows; the conversation stays the same",
     usedByCurrent: "Used by this conversation",
-    viewing: "Viewing",
+    viewing: "Other workspace",
     worktree: "Worktree",
   },
   phone: {

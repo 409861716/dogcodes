@@ -1,3 +1,4 @@
+import { WorkspaceControls } from "./WorkspaceControls";
 import { type FormEvent, type MouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ConfirmDialog } from "./AppDialog";
@@ -169,7 +170,7 @@ export function TargetOfflinePanel({ api = tauriTargetApi, targetId, visible, st
     <aside className={`review-panel${standalone ? " review-standalone" : ""}`} aria-label={t("reviewPanel.title")}>
       <header className="review-titlebar" data-tauri-drag-region="deep">
         <span />
-        <div className="review-window-controls"><button type="button" onClick={onClose} aria-label={t("reviewPanel.close")} data-tooltip={t(standalone ? "reviewPanel.closeWindow" : "reviewPanel.closeSidebar")}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg></button></div>
+        <WorkspaceControls standalone={standalone} onClose={onClose} />
       </header>
       <ReviewEmptyState kind="folder" title={failure || text("offlineBanner")}
         action={<button type="button" className="review-empty-action" disabled={button.disabled} onClick={button.onClick}>{button.label}</button>} />

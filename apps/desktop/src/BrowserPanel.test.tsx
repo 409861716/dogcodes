@@ -3,9 +3,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { Menu } from "@tauri-apps/api/menu";
 import { BrowserPanel } from "./BrowserPanel";
 import { I18nProvider } from "./i18n";
 
+vi.mock("@tauri-apps/api/menu", () => ({ Menu: { new: vi.fn() } }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 it("opens for a page created by the agent and keeps the same frame through takeover", async () => {
@@ -141,8 +143,10 @@ it("does not click the page when a region selection ends under user control", as
       Array.from(host.querySelectorAll("button")).find(item => item.getAttribute("aria-label") === "Pick element")?.click();
     });
     await act(async () => {
-      Array.from(host.querySelectorAll("button")).find(item => item.textContent === "Region")!.click();
+      host.querySelector<HTMLButtonElement>('[aria-label="Mark area"]')!.click();
     });
+    expect(host.querySelector(".browser-picker [role=toolbar]")).toBeNull();
+    expect(host.querySelector('[aria-label="Pick element"] + [aria-label="Mark area"]')?.getAttribute("aria-pressed")).toBe("true");
     let image = host.querySelector(".browser-canvas img") as HTMLImageElement;
     vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 100));
     image.setPointerCapture = vi.fn();
@@ -160,7 +164,7 @@ it("does not click the page when a region selection ends under user control", as
 
     // Selection stays active until explicitly closed.
     expect(host.querySelector(".browser-annotation")).toBeTruthy();
-    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Pick element"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Mark area"]')!.click());
     const normal = host.querySelector(".browser-canvas img") as HTMLImageElement;
     normal.setPointerCapture = vi.fn();
     vi.spyOn(normal, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 100));
@@ -367,9 +371,15 @@ it("explains the tab limit, keeps screenshots in the toolbar and lets a failure 
     </I18nProvider>));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
     const newTab = host.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!;
+    const tabStrip = host.querySelector(".browser-panel > .browser-panel-header + .preview-tabs");
+    expect(tabStrip?.querySelector('[role="tablist"]')).toBeTruthy();
+    expect(tabStrip?.contains(newTab)).toBe(true);
+    expect(tabStrip?.nextElementSibling).toBe(host.querySelector(".browser-toolbar"));
     expect(newTab.disabled).toBe(true);
-    expect(newTab.dataset.tooltip).toBe("Up to 3 tabs. Close one to open another.");
-    expect(host.querySelector('[aria-label="Browser access for Agent"]')).not.toBeNull();
+    expect(newTab.dataset.tooltip).toBe("Up to 4 tabs. Close one to open another.");
+    expect([...host.querySelectorAll(".browser-panel-header .review-window-controls button")]
+      .map(button => button.getAttribute("aria-label"))).toEqual(["Float panel", "Close sidebar"]);
+    expect(host.querySelector('.browser-panel-header [aria-label="Browser access for Agent"]')).toBeNull();
     expect(host.querySelector('select[aria-label="Zoom"]')).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Browser page"]')!.click());
     expect(host.querySelector('select[aria-label="Zoom"]')).not.toBeNull();
@@ -434,7 +444,7 @@ it("gates local manual controls through download and installation, leaving agent
   }
 });
 
-it("keeps the native picker mounted while the OS panel is obscured and restores it on focus", async () => {
+it("keeps the native surface through menu, focus and picker changes without fetching frames", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("__TAURI_INTERNALS__", {});
   vi.useFakeTimers();
@@ -443,7 +453,10 @@ it("keeps the native picker mounted while the OS panel is obscured and restores 
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const page = { open: true, embedded: true, tab: "one", url: "http://localhost", image: "data:image/jpeg;base64,YQ==" };
+  const page = { open: true, embedded: true, tab: "one", url: "http://localhost" };
+  const popup = vi.fn();
+  const close = vi.fn();
+  vi.mocked(Menu.new).mockResolvedValue({ popup, close } as unknown as Menu);
   let visible = true;
   vi.mocked(invoke).mockReset().mockImplementation(async (name, args) => {
     if (name === "core_cef_status") return { phase: "ready" };
@@ -457,9 +470,27 @@ it("keeps the native picker mounted while the OS panel is obscured and restores 
     await act(async () => root.render(<I18nProvider language="en">
       <BrowserPanel taskId="task" open running={false} onAgentOpen={() => {}} onHide={() => {}} />
     </I18nProvider>));
-    const backdrop = () => host.querySelector<HTMLImageElement>(".browser-backdrop");
-    const backing = backdrop();
-    expect(backing?.src).toBe(page.image);
+    const viewport = host.querySelector(".browser-viewport")!;
+    expect(viewport.querySelector("img")).toBeNull();
+    expect(host.querySelector('[aria-label="Save screenshot"]')).not.toBeNull();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[aria-label="Page actions"]')!.click();
+      await vi.dynamicImportSettled();
+    });
+    expect(popup).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    const recordAction = () => vi.mocked(Menu.new).mock.calls.at(-1)?.[0]?.items?.find(
+      item => "text" in item && item.text === "Record"
+    ) as { action: () => void } | undefined;
+    expect(vi.mocked(Menu.new).mock.calls.at(-1)?.[0]?.items).toContainEqual(
+      expect.objectContaining({ text: "Browser access for Agent" }),
+    );
+    expect(recordAction()).toBeDefined();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+      await vi.advanceTimersByTimeAsync(2300);
+    });
     visible = false;
     await act(async () => {
       host.querySelector<HTMLButtonElement>('[aria-label="Pick element"]')!.click();
@@ -467,16 +498,44 @@ it("keeps the native picker mounted while the OS panel is obscured and restores 
     });
     const picker = host.querySelector('[data-native-picker="ready"]');
     expect(picker).not.toBeNull();
-    expect(backdrop()?.src).toBe(page.image);
+    expect(viewport.querySelector("img")).toBeNull();
     visible = true;
     await act(async () => { window.dispatchEvent(new Event("focus")); });
-    expect(backdrop()).toBe(backing);
+    expect(host.querySelector(".browser-viewport")).toBe(viewport);
+    expect(vi.mocked(invoke).mock.calls.some(([name]) => name === "core_browser_frame")).toBe(false);
+    const layouts = vi.mocked(invoke).mock.calls.filter(([name]) => name === "core_cef_layout");
+    expect(layouts.length).toBeGreaterThan(1);
+    for (const [, args] of layouts) expect(args).toMatchObject({rect:[0,0,500,400]});
     expect(host.querySelector("[data-native-picker]")).toBe(picker);
-    expect(document.activeElement).toBe(host.querySelector('[aria-label="Pick element"]'));
+    const element = host.querySelector<HTMLButtonElement>('[aria-label="Pick element"]')!;
+    const region = host.querySelector<HTMLButtonElement>('[aria-label="Mark area"]')!;
+    expect(document.activeElement).toBe(element);
+    expect(element.nextElementSibling).toBe(region);
+    await act(async () => region.click());
+    expect(region.getAttribute("aria-pressed")).toBe("true");
+    expect(element.getAttribute("aria-pressed")).toBe("false");
+    expect(invoke).toHaveBeenCalledWith("core_browser_use", {
+      taskId: "task", call: expect.objectContaining({
+        type: "picker_start", labels: expect.objectContaining({ region: true }),
+      }),
+    });
     await act(async () => {
       document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(host.querySelector("[data-native-picker]")).toBeNull();
+
+    // No first frame arrives. The native view stays mounted and Record becomes available again.
+    await act(async () => recordAction()!.action());
+    expect(vi.mocked(invoke).mock.calls.some(([name]) => name === "core_browser_frame")).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8100); });
+    expect(host.textContent).toContain("Browser recording is unavailable or failed.");
+    expect(host.querySelector(".browser-viewport")).toBe(viewport);
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[aria-label="Page actions"]')!.click();
+      await vi.dynamicImportSettled();
+    });
+    expect(popup).toHaveBeenCalledTimes(2);
+    expect(recordAction()).toBeDefined();
   } finally {
     await act(async () => root.unmount());
     host.remove();

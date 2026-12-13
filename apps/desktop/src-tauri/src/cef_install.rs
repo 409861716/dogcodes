@@ -328,7 +328,11 @@ pub fn start(app: &tauri::App, dir: &Path) {
 }
 #[tauri::command]
 pub fn core_cef_status(window: tauri::WebviewWindow, retry: bool) -> Result<Progress, String> {
-    crate::require_main_artifact_window(window.label())?;
+    if let Some(task) = window.label().strip_prefix("review-") {
+        crate::review_window::require_task_window(window.label(), task)?;
+    } else {
+        crate::require_main_artifact_window(window.label())?;
+    }
     let Some(installer) = window.try_state::<Installer>() else {
         #[cfg(feature = "review-acceptance")]
         return Ok(Progress {
@@ -354,7 +358,35 @@ pub async fn core_cef_layout(
     rect: [i32; 4],
     scale: f64,
 ) -> Result<bool, String> {
-    crate::require_main_artifact_window(window.label())?;
+    crate::review_window::require_task_window(window.label(), &task_id.to_string())?;
+    #[cfg(target_os = "macos")]
+    let parent = if window.label() == "main" {
+        None
+    } else {
+        // Resolve the caller's real AppKit window on its UI thread. Never
+        // accept a native window identifier from WebView JavaScript.
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let caller = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let _ = send.send(
+                    caller
+                        .window_handle()
+                        .ok()
+                        .map(|h| cef_view::window_number(h.as_raw())),
+                );
+            })
+            .map_err(|e| e.to_string())?;
+        Some(
+            receive
+                .await
+                .map_err(|e| e.to_string())?
+                .filter(|n| *n != 0)
+                .ok_or("Missing browser window")?,
+        )
+    };
+    #[cfg(not(target_os = "macos"))]
+    let parent: Option<u64> = None;
     let density = if cfg!(target_os = "macos") {
         window.scale_factor().map_err(|e| e.to_string())?
     } else {
@@ -376,7 +408,7 @@ pub async fn core_cef_layout(
         ]
     };
     let result = state.core.browser_use(&task_id, serde_json::json!({
-        "type": "native_layout", "expectedTab": tab, "rect": bounds, "owner": std::process::id()
+        "type": "native_layout", "expectedTab": tab, "rect": bounds, "owner": std::process::id(), "parent": parent
     })).await?;
     Ok(result["visible"].as_bool().unwrap_or(false))
 }

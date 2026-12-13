@@ -47,6 +47,9 @@ it("previews the selected simulator and stops capturing when the panel closes", 
   try {
     await act(async () => root.render(<I18nProvider language="en"><PhonePanel taskId="task" onClose={onClose} onBrowser={onBrowser} onWorkspaceTab={onWorkspaceTab} /></I18nProvider>));
     expect(host.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("aria-label")).toBe("Device");
+    expect([...host.querySelectorAll(".phone-panel-header .review-window-controls button")]
+      .map(button => button.getAttribute("aria-label"))).toEqual(["Float panel", "Close sidebar"]);
+    expect(host.querySelector('.phone-tabs [aria-haspopup="dialog"]')).toBeNull();
     await act(async () => click("Browser"));
     expect(onBrowser).toHaveBeenCalledOnce();
     expect(host.querySelector("img")).toBeNull();
@@ -57,6 +60,7 @@ it("previews the selected simulator and stops capturing when the panel closes", 
     expect(mock).toHaveBeenCalledWith("core_phone_use", { taskId: "task", call: { type: "boot", device: { platform: "ios", id: "ipad" } } });
     await act(async () => vi.advanceTimersByTimeAsync(1800));
     expect(host.querySelector("img")?.alt).toBe("iPad");
+    expect(host.querySelector('.phone-tabs [aria-haspopup="dialog"]')).toBeNull();
     // iOS has no Back or Recents buttons.
     expect(host.querySelector('[role="toolbar"] button[aria-label="Back"]')).toBeNull();
 
@@ -87,7 +91,7 @@ it("previews the selected simulator and stops capturing when the panel closes", 
       pointerId: 1, isPrimary: true,
     });
     await act(async () => { image.dispatchEvent(down); });
-    await act(async () => click("Hide device panel"));
+    await act(async () => click("Close sidebar"));
     expect(onClose).toHaveBeenCalledOnce();
     await act(async () => root.unmount());
     unmounted = true;
@@ -530,7 +534,7 @@ it("explains powering off, uses its own device labels and lets a failure be clos
   try {
     await act(async () => root.render(<I18nProvider language="en"><ContextMenuHost /><PhonePanel taskId="stop-task" onClose={() => {}} /></I18nProvider>));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-    expect(host.querySelector('[aria-label="Device host"]')).not.toBeNull();
+    expect(host.querySelector('.phone-host')).toBeNull();
     expect(host.querySelector('[aria-label="Open another device"] svg')).not.toBeNull();
     expect(host.textContent).not.toContain("＋");
 

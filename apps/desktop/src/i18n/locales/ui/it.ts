@@ -3,10 +3,6 @@ import { executionTargetMessages } from "./executionTargets";
 
 export const uiIt: UiMessages = {
   browserUse: {
-    select: "Seleziona",
-    area: "Area",
-    draw: "Disegna",
-    erase: "Cancella",
     add: "Allega",
     cefDownloading: "Download del motore del browser",
     cefInstalling: "Verifica e installazione del motore…",
@@ -85,7 +81,7 @@ export const uiIt: UiMessages = {
     screenshot: "Salva schermata",
     attachScreenshot: "Allega schermata",
     zoom: "Zoom",
-    tabLimit: "Massimo 3 schede. Chiudine una per aprirne un'altra.",
+    tabLimit: "Massimo 4 schede. Chiudine una per aprirne un'altra.",
   },
   phoneUse: {
     record: "Registra schermo",
@@ -175,8 +171,8 @@ export const uiIt: UiMessages = {
     starting: "Avvio…",
     finding: "Ricerca dei simulatori…",
     controls: "Controlli del dispositivo",
-    sources: "Host dei dispositivi",
-    follow: "Segui il progetto",
+    sources: "Origini dei dispositivi",
+    sourceHint: "I dispositivi dell’host del progetto appaiono sempre per primi. Seleziona altri host per visualizzarne i dispositivi quando sono connessi.",
     local: "Questo computer",
     ime: "Consenti l’installazione della tastiera di prova su questo telefono per inserire testo",
     helper: "Strumenti dispositivo",
@@ -1944,6 +1940,8 @@ export const uiIt: UiMessages = {
     tree: "Albero dei file del progetto",
   },
   workspaceTabs: {
+    recordWarning: "La registrazione verrà interrotta. Salva il video prima di chiudere la finestra.",
+    releaseWarning: "L’agente riprenderà il controllo del dispositivo.",
     label: "Viste dell’area di lavoro",
   },
   workspaces: {
@@ -1973,7 +1971,7 @@ export const uiIt: UiMessages = {
     switchTitle: "Cambia area di lavoro",
     switchTooltip: "Scegli quale area di lavoro mostra il pannello laterale; la conversazione resta la stessa",
     usedByCurrent: "Usata da questa conversazione",
-    viewing: "In visualizzazione",
+    viewing: "Altro spazio",
     worktree: "Worktree",
   },
   phone: {

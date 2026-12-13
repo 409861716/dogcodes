@@ -6320,8 +6320,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn project_and_task_form_the_first_slice() {
+    async fn project_with_task() -> (Arc<Core>, TaskId) {
         let repository = Arc::new(MemoryRepository::default());
         let core = Arc::new(Core::new(repository));
         let project_id = ProjectId::new();
@@ -6351,6 +6350,83 @@ mod tests {
         .await
         .unwrap();
 
+        (core, task_id)
+    }
+
+    #[tokio::test]
+    async fn phone_use_distinguishes_identical_device_ids_across_hosts() {
+        let (core, task) = project_with_task().await;
+        let host = agent_domain::TargetId::new();
+        // Independent drivers stand in for two machines. Select never boots a real emulator.
+        core.register_phone_target(host.clone(), agent_runtime::local_target());
+        let device = json!({"platform":"android","id":"emulator-5554"});
+        let open = |target: Option<&agent_domain::TargetId>| json!({"type":"openDevice","target":target,"boot":false,"device":device});
+        let allow = json!({"type":"allowAgent","enabled":true});
+        core.phone_use(&task, open(None)).await.unwrap();
+        core.phone_use(&task, allow.clone()).await.unwrap();
+        let same = core.phone_use(&task, open(None)).await.unwrap();
+        assert_eq!(same["agentEnabled"], true);
+        let remote = core.phone_use(&task, open(Some(&host))).await.unwrap();
+        assert_eq!(remote["agentEnabled"], false);
+        assert_eq!(remote["selected"], device);
+        let sources = core
+            .phone_use(&task, json!({"type":"sources"}))
+            .await
+            .unwrap();
+        assert_eq!(sources["current"], json!(host));
+        assert_eq!(sources["project"], Value::Null);
+        assert!(
+            core.phone_use(&task, json!({"type":"close","expectedTarget":null}))
+                .await
+                .is_err()
+        );
+        core.phone_use(&task, allow).await.unwrap();
+        let local = core.phone_use(&task, open(None)).await.unwrap();
+        assert_eq!(local["agentEnabled"], false);
+        core.unregister_phone_target(&host);
+        assert!(core.phone_use(&task, open(Some(&host))).await.is_err());
+        assert!(
+            core.phone_use(&task, json!({"type":"discover","target":host}))
+                .await
+                .is_err()
+        );
+        let sources = core
+            .phone_use(&task, json!({"type":"sources"}))
+            .await
+            .unwrap();
+        assert_eq!(sources["current"], Value::Null);
+        assert_eq!(
+            core.phone_use(&task, json!({"type":"status"}))
+                .await
+                .unwrap()["selected"],
+            device
+        );
+        core.register_phone_target(host.clone(), agent_runtime::local_target());
+        core.phone_use(&task, open(Some(&host))).await.unwrap();
+        core.phone_use(&task, json!({"type":"allowAgent","enabled":true}))
+            .await
+            .unwrap();
+        core.unregister_phone_target(&host);
+        assert!(
+            core.phone_use(&task, json!({"type":"close","shutdown":true}))
+                .await
+                .is_err()
+        );
+        let closed = core
+            .phone_use(&task, json!({"type":"close","expectedTarget":host}))
+            .await
+            .unwrap();
+        assert_eq!(closed["agentEnabled"], false);
+        assert!(closed["selected"].is_null());
+        assert_eq!(
+            core.phone_use(&task, open(None)).await.unwrap()["selected"],
+            device
+        );
+    }
+
+    #[tokio::test]
+    async fn project_and_task_form_the_first_slice() {
+        let (core, task_id) = project_with_task().await;
         let snapshot = core.bootstrap().await.unwrap();
         assert_eq!(snapshot.projects.len(), 1);
         assert_eq!(snapshot.tasks[0].task_id, task_id);

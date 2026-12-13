@@ -43,7 +43,7 @@ pub async fn core_review_window_open(
         "window.__REVIEW_VIEW__ = {};",
         view.unwrap_or(serde_json::Value::Null)
     ))
-    .title(format!("Diff · {}", task.title))
+    .title(format!("DogCodes · {}", task.title))
     .inner_size(1120.0, 820.0)
     .min_inner_size(620.0, 480.0)
     .resizable(true)
@@ -88,7 +88,8 @@ pub fn core_review_window_close(
         }
         return Ok(());
     }
-    window.close().map_err(|e| e.to_string())
+    // This path is called by the detached window after its leave guard.
+    window.destroy().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
