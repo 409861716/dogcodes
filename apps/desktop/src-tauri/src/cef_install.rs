@@ -361,16 +361,20 @@ pub async fn core_cef_layout(
         1.0
     };
     #[allow(clippy::cast_possible_truncation)]
-    let mut bounds = rect.map(|pixel| (f64::from(pixel) * scale / density).round() as i32);
+    let bounds = rect.map(|pixel| (f64::from(pixel) * scale / density).round() as i32);
     #[cfg(target_os = "macos")]
-    {
+    let bounds = {
         let pos = window
             .inner_position()
             .map_err(|e| e.to_string())?
             .to_logical::<i32>(density);
-        bounds[0] = bounds[0].saturating_add(pos.x);
-        bounds[1] = bounds[1].saturating_add(pos.y);
-    }
+        [
+            bounds[0].saturating_add(pos.x),
+            bounds[1].saturating_add(pos.y),
+            bounds[2],
+            bounds[3],
+        ]
+    };
     let result = state.core.browser_use(&task_id, serde_json::json!({
         "type": "native_layout", "expectedTab": tab, "rect": bounds, "owner": std::process::id()
     })).await?;
