@@ -313,7 +313,9 @@ async fn global_default_preserves_images_deduplicates_actions_and_preempts_in_fl
     core.execute(command).await.unwrap();
     wait(|| driver.sink.lock().unwrap().is_some()).await;
     let servers = driver.servers.lock().unwrap().clone();
-    assert_eq!(servers.len(), 2);
+    // The fixture configures history, phone and computer, but no browser program.
+    assert_eq!(servers.len(), 3);
+    assert!(servers.iter().any(|server| server.name == "dogcodes_phone"));
     let computer = servers
         .iter()
         .find(|server| server.is_computer())

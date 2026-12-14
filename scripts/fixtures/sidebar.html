@@ -16,6 +16,7 @@ import "/src/styles.css";
 import "/src/conversation.css";
 
 const android = false;
+const ios = false;
 const send = message => fetch("/results?" + new URLSearchParams({ message }));
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const h = React.createElement;
@@ -109,30 +110,27 @@ try {
       throw Error("Inconsistent toolbar at "+width);
     await send("5 pages × "+width+"px × "+scale+" "+theme+" OK");
   }
-  if (android) {
+  for (const platform of [ios && "ios", android && "android"].filter(Boolean)) {
     const waitFor = async (find, description) => {
-      for (let i=0; i<200; i++) {
+      for (let i=0; i<300; i++) {
         const result = find();
         if (result) return result;
         await wait(100);
       }
-      throw Error(description);
+      throw Error(description + " " + host.querySelector(".phone-setup-status")?.textContent);
     };
-    const rows = () => Array.from(host.querySelectorAll(".phone-device-group"))
-      .find(group => group.querySelector("h3")?.textContent.includes("Android"))
-      ?.querySelectorAll(".phone-device-row[data-running]") ?? [];
-    await waitFor(() => rows().length, "No running Android emulator");
-    const emulators = () => Array.from(rows()).filter(row => !row.textContent.includes("真机"));
+    const emulators = () => host.querySelectorAll(`.phone-device-group[data-kind="simulator"] .phone-device-row[data-platform="${platform}"][data-running]`);
+    await waitFor(() => emulators().length, "No running " + platform + " simulator");
     const count = Math.min(2,emulators().length);
-    if (!count) throw Error("No running emulator");
     for (let index=0; index<count; index++) {
-      const button = await waitFor(() => emulators()[index]?.querySelector("button:enabled"), "Cannot open emulator");
+      const button = await waitFor(() => emulators()[index]?.querySelector("button:enabled"), "Cannot open simulator");
       button.click();
-      await waitFor(() => host.querySelector('.phone-frame[data-platform="android"] canvas')?.offsetHeight, "No live Android video");
+      await waitFor(() => host.querySelector(`.phone-frame[data-platform="${platform}"] canvas`)?.offsetHeight, "No live " + platform + " video");
+      await waitFor(() => !host.querySelector(".phone-setup-status"), "Unfinished setup");
       const back = await waitFor(() => host.querySelector(".phone-device-bar button:enabled"), "No device navigation");
       back.click();
-      await waitFor(() => rows().length, "Device list did not return");
-      await send("Android emulator "+(index+1)+" video and return OK");
+      await waitFor(() => emulators().length, "Device list did not return");
+      await send(platform+" simulator "+(index+1)+" video and return OK");
     }
   }
   await invoke("core_review_window_open",{taskId,view:{preview:"browser"}});

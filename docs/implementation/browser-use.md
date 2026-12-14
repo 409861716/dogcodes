@@ -20,7 +20,7 @@ browser. Agents can still use an existing browser during installation.
 If a conversation already has a fallback page, open a new Chromium tab
 to leave that page intact. An existing session cannot migrate engines.
 
-**Preferences → Browser engine** manages the Agent fallback. For that
+**Browser → More → Browser engine** manages the Agent fallback. For that
 path, the desktop uses your selection first, then DOGCODES_CHROMIUM_PATH
 or a detected system browser. Changes apply to new processes.
 
@@ -35,17 +35,17 @@ when shipping a new engine. The installer checks the archive and launches
 an isolated test browser before switching versions. Close tabs using the
 fallback before updating or uninstalling it. Uninstalling preserves profiles.
 
-For SSH conversations, use **Browser access for Agent → Browser engine**
+For SSH conversations, use **More → Browser engine**
 to check the host. Install Chrome or Chromium on that host and reload the
 check. Remote checks never install software.
 
 ## Agent access
 
-Open **Browser access for Agent** and enable the project. The global switch
-must also be on. A named profile needs an additional grant. Manual browsing
-works independently of these grants. Enabling access supplies tools on the
-next eligible turn. Disabling access blocks subsequent tool calls on existing
-leases. Policy is stored in access.json under the browser profile root.
+Compatible agents receive browser tools by default, including for named
+profiles. An agent can interact with sites signed in to the active profile.
+Explicit restrictions in `access.json` under the browser profile root still
+apply to the global, project and profile scopes. Manual browsing is independent
+of Agent access.
 
 Choose a temporary or named profile before opening a page. To import a
 sign-in, select a named profile, choose **Import sign-in**, select the file

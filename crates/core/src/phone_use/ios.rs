@@ -182,52 +182,93 @@ impl Hid {
         Ok(())
     }
 
-    pub(super) async fn setup(&self, driver: &Driver) -> Result<(), String> {
-        let _setup = self.setup.lock().await;
-        // The element reader needs Node.js 22.12; without it snapshots fall back to
-        // the input helper's tree, so input setup does not depend on it.
-        if let Ok((entry, _)) = Self::reader(driver)
-            && let Some(path) = entry.to_str()
-            && driver.run("node", &[path, "--version"]).await.is_err()
-            && driver
-                .target
-                .inherited("DOGCODES_PHONE_IOS_READER_PATH")
-                .is_none()
-            && let Some(home) = driver.target.inherited("HOME")
-        {
-            let _ = Self::install(
-                driver,
-                &driver.join(Path::new(&home), READER_DIRECTORY),
-                READER,
+    async fn component_ready(driver: &Driver, reader: bool) -> bool {
+        let (entry, version, override_key) = if reader {
+            (
+                Self::reader(driver).map(|p| p.0),
+                "0.21.41",
+                "DOGCODES_PHONE_IOS_READER_PATH",
             )
-            .await;
-        }
-        let prefix = Self::prefix(driver)?;
-        let entry = Self::entry(driver)?;
-        if driver
-            .run(
-                "node",
-                &[entry.to_str().ok_or("Invalid tool path.")?, "--version"],
+        } else {
+            (
+                Self::entry(driver),
+                "0.14.6",
+                "DOGCODES_PHONE_IOS_TOOL_PATH",
             )
+        };
+        let Ok(entry) = entry else { return false };
+        let Some(path) = entry.to_str() else {
+            return false;
+        };
+        driver
+            .run("node", &[path, "--version"])
             .await
-            .is_ok()
-        {
+            .is_ok_and(|bytes| {
+                driver.target.inherited(override_key).is_some()
+                    || String::from_utf8_lossy(&bytes)
+                        .trim()
+                        .trim_start_matches('v')
+                        == version
+            })
+    }
+
+    pub(super) async fn status(driver: &Driver) -> Value {
+        let (input, reader) = tokio::join!(
+            Self::component_ready(driver, false),
+            Self::component_ready(driver, true)
+        );
+        json!({"input":input,"reader":reader})
+    }
+
+    // Recheck under the host lock: another conversation may have installed it
+    // while this one was waiting. Never overwrite user-supplied executables.
+    pub(super) async fn ensure(&self, driver: &Driver, reader: bool) -> Result<(), String> {
+        let _setup = self.setup.lock().await;
+        if Self::component_ready(driver, reader).await {
             return Ok(());
         }
-        if driver
-            .target
-            .inherited("DOGCODES_PHONE_IOS_TOOL_PATH")
-            .is_some()
-        {
-            return Err("The configured iOS tool is unavailable.".into());
-        }
-        Self::install(driver, &prefix, PACKAGE).await?;
+        let (prefix, package) = if reader {
+            if driver
+                .target
+                .inherited("DOGCODES_PHONE_IOS_READER_PATH")
+                .is_some()
+            {
+                return Err("DOGCODES_PHONE_IOS_READER_PATH".into());
+            }
+            let home = driver
+                .target
+                .inherited("HOME")
+                .ok_or("No home directory.")?;
+            (driver.join(Path::new(&home), READER_DIRECTORY), READER)
+        } else {
+            if driver
+                .target
+                .inherited("DOGCODES_PHONE_IOS_TOOL_PATH")
+                .is_some()
+            {
+                return Err("DOGCODES_PHONE_IOS_TOOL_PATH".into());
+            }
+            (Self::prefix(driver)?, PACKAGE)
+        };
         driver
-            .run(
-                "node",
-                &[entry.to_str().ok_or("Invalid tool path.")?, "--version"],
-            )
-            .await?;
+            .run("node", &["--version"])
+            .await
+            .map_err(|_| "NODE_MISSING")?;
+        driver
+            .run("npm", &["--version"])
+            .await
+            .map_err(|_| "NPM_MISSING")?;
+        Self::install(driver, &prefix, package).await?;
+        if !Self::component_ready(driver, reader).await {
+            return Err("VERSION_CHECK_FAILED".into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn setup(&self, driver: &Driver) -> Result<(), String> {
+        self.ensure(driver, false).await?;
+        // Manual control remains usable without the optional accessibility reader.
+        let _ = self.ensure(driver, true).await;
         Ok(())
     }
 
@@ -425,7 +466,7 @@ impl Hid {
         let value: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
             let error = String::from_utf8_lossy(&output.stderr);
             if error.contains("Cannot find module") {
-                "Set up iOS input on this device host to read app elements.".to_owned()
+                "Repair agent-device under Device → Device sources on this host.".to_owned()
             } else {
                 "The element reader is unavailable on this device host.".to_owned()
             }
@@ -768,7 +809,7 @@ impl Hid {
             .await
             .map_err(|error| {
                 if error.contains("Cannot find module") {
-                    "Set up iOS input on this device host first.".into()
+                    "Repair iOS components under Device → Device sources on this host.".into()
                 } else {
                     error
                 }
@@ -807,6 +848,49 @@ mod tests {
     use super::*;
     use crate::phone_use::{Call, DeviceRef, Platform, Session};
     use std::sync::Arc;
+
+    #[tokio::test]
+    #[ignore = "downloads the pinned simulator components with npm into a temporary home"]
+    async fn clean_install_and_recheck_ios_components() {
+        // Run in a subprocess so parallel tests and existing installations keep their HOME.
+        if std::env::var_os("DOGCODES_TEST_IOS_TEMP_HOME").is_none() {
+            let home = tempfile::tempdir().unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "clean_install_and_recheck_ios_components",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("HOME", home.path())
+                .env("DOGCODES_TEST_IOS_TEMP_HOME", home.path())
+                .env_remove("DOGCODES_PHONE_IOS_TOOL_PATH")
+                .env_remove("DOGCODES_PHONE_IOS_READER_PATH")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        assert_eq!(
+            std::env::var_os("HOME"),
+            std::env::var_os("DOGCODES_TEST_IOS_TEMP_HOME")
+        );
+        let driver = Driver::new(agent_runtime::local_target());
+        assert_eq!(
+            Hid::status(&driver).await,
+            json!({"input":false, "reader":false})
+        );
+        driver.ios.ensure(&driver, false).await.unwrap();
+        assert_eq!(
+            Hid::status(&driver).await,
+            json!({"input":true, "reader":false})
+        );
+        driver.ios.ensure(&driver, true).await.unwrap();
+        driver.ios.setup(&driver).await.unwrap();
+        assert_eq!(
+            Hid::status(&driver).await,
+            json!({"input":true, "reader":true})
+        );
+    }
 
     #[tokio::test]
     async fn keeps_the_ios_helper_until_the_last_conversation_detaches() {

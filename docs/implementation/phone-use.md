@@ -1,17 +1,17 @@
 # Phone Use
 
-Open **Device** from a conversation's header. The sidebar lists the iOS
-simulators and Android emulators on the project's execution host, with their
-release and whether they run. **Open** shows a running one and **Start** boots
-a stopped one. Closing the sidebar stops the viewer. **All devices** clears the
-conversation's selection and returns to the list; **Power off simulator** in the
-device's menu stops the simulator. The list's switch allows Agent control.
+Open **Device** from a conversation's header. The sidebar groups simulators
+and physical devices separately, with an iOS and Android list in each group.
+The project's host comes first. Choose **Open** for a running device or
+**Start** for a stopped simulator. Closing the sidebar stops the viewer.
+**All devices** clears the selection. **Power off simulator** stops the simulator.
 
-Use **Device host** to follow the project, select this computer, or select
-a connected SSH target. Switching hosts clears the selection and revokes
-Agent control. Installing a project file requires the device and workspace
-to share a host. **Device dependencies** lists the detected tools and can
-install the pinned agent-device version on the selected host.
+**Device → Device sources** controls which additional hosts appear.
+Switching hosts ends the current turn’s device access. The next eligible
+turn uses the newly selected host. Installing a
+project file requires the device and workspace to share a host.
+Use **Device dependencies** beside the local computer or a connected SSH
+host to check versions, repair iOS components or update the element reader.
 
 Device tabs keep shortcuts to previously selected devices. Switching tabs
 changes the active device for the conversation, including its Agent. A
@@ -38,12 +38,13 @@ first and mark its current values.
 
 ## Host setup
 
-- iOS needs macOS, Xcode, an installed iOS runtime, and a simulator. For input
-  and live video, select **Set up iOS input** on an Apple silicon host with
-  Node.js 20 or newer. This installs the pinned Expo `serve-sim` helper on the
-  execution host. Its control server binds to that host's loopback interface.
-  With Node.js 22.12 or newer it also installs Callstack's `agent-device`
-  0.21.41 for element trees inside apps. Preparing the inspector on a new host builds an
+- iOS needs macOS, Xcode, an installed iOS runtime, and a simulator. On
+  the first open, DogCodes checks the simulator host and uses npm to install
+  missing components. Use Node.js 22.12 or newer on the Apple silicon host.
+  Expo `@expo/serve-sim` 0.14.6 handles input and live video on loopback.
+  Callstack's `agent-device` 0.21.41 reads elements inside apps. If this
+  optional component fails, you can still use the simulator manually and
+  retry from the device panel. Preparing the inspector on a new host builds an
   XCUITest runner, which takes about two minutes and adds a runner app to the
   simulator.
 - Android needs Android SDK Platform-Tools and an authorized phone or AVD.
@@ -75,7 +76,8 @@ first and mark its current values.
 
 ## Agent control
 
-Enable **Allow Agent control** in the device menu before starting a turn.
+Device tools are enabled by default. You can interact directly until an
+Agent uses a device tool during its turn.
 Compatible agents receive the same `device_*` MCP tools on local and SSH
 projects. **Take control** interrupts agent input and other conversations'
 input on the same simulator. **Return to Agent** releases control. Other
@@ -90,7 +92,7 @@ conversation on the same device.
 `device_wait` repeats it until a match appears, or with `absent` until none
 remains in a complete tree. A tree with truncated fields or omitted elements
 never counts as the element being gone. A wait ends at once when you take
-control or turn off **Allow Agent control**, and does not start while you are
+control or the turn ends, and does not start while you are
 in control.
 
 Android reads the full uiautomator tree. On iOS, the `serve-sim` preview helper

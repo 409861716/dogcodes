@@ -6361,13 +6361,10 @@ mod tests {
         core.register_phone_target(host.clone(), agent_runtime::local_target());
         let device = json!({"platform":"android","id":"emulator-5554"});
         let open = |target: Option<&agent_domain::TargetId>| json!({"type":"openDevice","target":target,"boot":false,"device":device});
-        let allow = json!({"type":"allowAgent","enabled":true});
-        core.phone_use(&task, open(None)).await.unwrap();
-        core.phone_use(&task, allow.clone()).await.unwrap();
         let same = core.phone_use(&task, open(None)).await.unwrap();
         assert_eq!(same["agentEnabled"], true);
         let remote = core.phone_use(&task, open(Some(&host))).await.unwrap();
-        assert_eq!(remote["agentEnabled"], false);
+        assert_eq!(remote["agentEnabled"], true);
         assert_eq!(remote["selected"], device);
         let sources = core
             .phone_use(&task, json!({"type":"sources"}))
@@ -6380,9 +6377,8 @@ mod tests {
                 .await
                 .is_err()
         );
-        core.phone_use(&task, allow).await.unwrap();
         let local = core.phone_use(&task, open(None)).await.unwrap();
-        assert_eq!(local["agentEnabled"], false);
+        assert_eq!(local["agentEnabled"], true);
         core.unregister_phone_target(&host);
         assert!(core.phone_use(&task, open(Some(&host))).await.is_err());
         assert!(
@@ -6403,9 +6399,6 @@ mod tests {
         );
         core.register_phone_target(host.clone(), agent_runtime::local_target());
         core.phone_use(&task, open(Some(&host))).await.unwrap();
-        core.phone_use(&task, json!({"type":"allowAgent","enabled":true}))
-            .await
-            .unwrap();
         core.unregister_phone_target(&host);
         assert!(
             core.phone_use(&task, json!({"type":"close","shutdown":true}))
@@ -6416,7 +6409,7 @@ mod tests {
             .phone_use(&task, json!({"type":"close","expectedTarget":host}))
             .await
             .unwrap();
-        assert_eq!(closed["agentEnabled"], false);
+        assert_eq!(closed["agentEnabled"], true);
         assert!(closed["selected"].is_null());
         assert_eq!(
             core.phone_use(&task, open(None)).await.unwrap()["selected"],

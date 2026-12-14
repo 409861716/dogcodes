@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { expect, it, vi } from "vitest";
 import { I18nProvider } from "./i18n";
 import { PhonePanel } from "./PhonePanel";
-import { PhoneSourceSettings } from "./PhoneSourceSettings";
+import { WorkspaceShell } from "./WorkspaceShell";
 import { noDevice } from "./phoneUse";
 import { orderedHosts, excludedSources, saveExcludedSources } from "./phoneSources";
 
@@ -78,21 +78,49 @@ it("routes identical Android serials and tabs by host while another host is offl
   }
 });
 
-it("updates device discovery in settings without editing SSH connections", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
-  HTMLDialogElement.prototype.showModal ??= function(this: HTMLDialogElement) { this.open=true; };
-  HTMLDialogElement.prototype.close ??= function(this: HTMLDialogElement) { this.open=false; };
-  const root = createRoot(document.createElement("div"));
-  const mock = vi.mocked(invoke).mockReset().mockResolvedValue([{target:{targetId:"builder",displayName:"Build Mac",connection:{destination:"build"}}}]);
+it.each([false, true])("opens device sources from the device toolbar (detached: %s)", async detached => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLDialogElement.prototype.showModal ??= function(this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function(this: HTMLDialogElement) { this.open = false; };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const manage = vi.fn();
+  const mock = vi.mocked(invoke).mockReset().mockImplementation(async (name, args) => {
+    if (name === "core_execution_target") return [{
+      target: { targetId: "builder", displayName: "Build Mac", connection: { destination: "build" } },
+      status: { phase: "connected" },
+    }];
+    if (name === "core_phone_tools") return { ios: true, versions: { npm: "11" } };
+    if ((args as { call: { type: string } }).call.type === "sources") return { ...sources, targets: ["builder"] };
+    return { devices: [], available: true, target: "builder", session: noDevice };
+  });
   try {
-    await act(async () => root.render(<I18nProvider language="en"><PhoneSourceSettings onClose={()=>{}} onManage={()=>{}} /></I18nProvider>));
-    const inputs=document.querySelectorAll<HTMLInputElement>(".phone-source-settings input");
+    await act(async () => root.render(<I18nProvider language="en">
+      <WorkspaceShell task="task" desktop open standalone={detached} page="phone" select={() => {}} onClose={() => {}}>
+        <PhonePanel taskId="task" onClose={() => {}} onManageTargets={detached ? undefined : manage} />
+      </WorkspaceShell>
+    </I18nProvider>));
+    const button = host.querySelector<HTMLButtonElement>('.phone-tabs [aria-label="Device sources"]')!;
+    await act(async () => button.click());
+    const inputs = document.querySelectorAll<HTMLInputElement>(".phone-source-settings input");
     expect(inputs).toHaveLength(2);
     await act(async () => inputs[1]!.click());
     expect(excludedSources()).toEqual(["builder"]);
-    expect(mock).toHaveBeenCalledTimes(1);
+    expect(mock.mock.calls.filter(([name]) => name === "core_execution_target")).toHaveLength(detached ? 0 : 1);
+    await act(async () => document.querySelectorAll<HTMLButtonElement>(".phone-source-settings .phone-link")[1]!.click());
+    expect(mock).toHaveBeenCalledWith("core_phone_tools", {
+      taskId: detached ? "task" : undefined, call: { target: "builder", action: "inspect" },
+    });
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>("dialog > footer button")];
+    expect(buttons).toHaveLength(detached ? 1 : 2);
+    await act(async () => buttons[0]!.click());
+    expect(manage).toHaveBeenCalledTimes(detached ? 0 : 1);
+    expect(document.querySelector(".phone-source-settings")).toBeNull();
+    expect(document.activeElement).toBe(button);
   } finally {
     await act(async () => root.unmount());
+    host.remove();
     localStorage.clear();
     vi.unstubAllGlobals();
   }

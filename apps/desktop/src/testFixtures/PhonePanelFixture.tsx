@@ -24,7 +24,7 @@ if (params.get("many")) devices.splice(3, 0, ...Array.from({ length: 12 }, (_, i
   ({ platform: "ios" as const, id: `M${index}`, name: `iPad ${index + 1}`, ready: false, version: "iOS 27.0" })));
 let session: DeviceState = {
   ...noDevice,
-  agentEnabled: scenario === "agent",
+  agentEnabled: true, agentActive: scenario === "agent",
   selected: scenario === "ios" || scenario === "agent" ? devices[0]! : scenario === "android" || scenario === "landscape" ? devices[3]! : scenario === "stopped" ? devices[2]! : null,
 };
 
@@ -82,7 +82,6 @@ async function respond(call: { type: string; device?: DeviceRef; enabled?: boole
       session = { ...session, selected: null };
       return session;
     }
-    case "allowAgent": session = { ...session, agentEnabled: Boolean(call.enabled) }; return null;
     case "manual": session = { ...session, manual: Boolean(call.enabled) }; return null;
     case "settings": return { appearance: "light", textSize: "default", reduceMotion: false };
     case "frame": {

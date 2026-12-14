@@ -353,7 +353,7 @@ impl Core {
             .await
             .get(&project)
             .copied()
-            .unwrap_or(false)
+            .unwrap_or(true)
         {
             return Ok(None);
         }
@@ -511,7 +511,7 @@ impl Core {
                 *rules = next;
             }
             return Ok(
-                json!({"global":rules.get("global").copied().unwrap_or(true),"project":rules.get(project).copied().unwrap_or(false),"profile":profile.and_then(|p|rules.get(&p).copied()).unwrap_or(false)}),
+                json!({"global":rules.get("global").copied().unwrap_or(true),"project":rules.get(project).copied().unwrap_or(true),"profile":profile.is_some_and(|p|rules.get(&p).copied().unwrap_or(true))}),
             );
         }
         if let Action::Profile { name } = action {
@@ -925,10 +925,13 @@ impl TaskBrowser {
             && self
                 .project
                 .get()
-                .and_then(|p| rules.get(p))
-                .copied()
-                .unwrap_or(false)
-            && profile.is_none_or(|(name, _)| rules.get(&format!("profile:{name}")) == Some(&true))
+                .is_some_and(|p| rules.get(p).copied().unwrap_or(true))
+            && profile.is_none_or(|(name, _)| {
+                rules
+                    .get(&format!("profile:{name}"))
+                    .copied()
+                    .unwrap_or(true)
+            })
     }
 
     /// Remote viewers use explicit takeover. Native tabs arbitrate each Agent
@@ -1683,6 +1686,10 @@ mod tests {
         task.project.set("project".into()).unwrap();
         let slots = Arc::new(Semaphore::new(2));
         let active = AtomicBool::new(true);
+        task.execute(Action::Status, Some(&active), &slots)
+            .await
+            .unwrap();
+        rules.lock().await.insert("project".into(), false);
         assert!(
             task.execute(Action::Status, Some(&active), &slots)
                 .await
@@ -1708,6 +1715,10 @@ mod tests {
             closed_state()
         );
         task.page.lock().await.profile = Some(("work".into(), PathBuf::new()));
+        task.execute(Action::Status, Some(&active), &slots)
+            .await
+            .unwrap();
+        rules.lock().await.insert("profile:work".into(), false);
         assert!(
             task.execute(Action::Status, Some(&active), &slots)
                 .await

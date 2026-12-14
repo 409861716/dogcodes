@@ -25,7 +25,6 @@ import { userFacingError } from "./userFacingError";
 import { addressUrl } from "./browserAddress";
 import "./browserPanel.css";
 
-type Access = {global:boolean;project:boolean;profile:boolean};
 type Page = {
   loading?: boolean;
   disconnected?: boolean;
@@ -120,26 +119,18 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
     window.addEventListener(engineChanged, check);
     return () => { ++sequence; window.removeEventListener(engineChanged, check); };
   }, [open, page.open, taskId, remote, local]);
-  const [access,setAccess] = useState<Access>();
   const [preset,setPreset] = useState("");
   const [fit, setFit] = useState<{width:number;height:number}>();
   const [rotated,setRotated] = useState(false);
   const [zoom,setZoom] = useState(100);
   const [appearance,setAppearance] = useState("");
   const pointer = useRef<{ button: number; count: number; id: number } | null>(null);
-  const settings = useRef<HTMLButtonElement>(null);
-  async function permissions(scope?:keyof Access, enabled?:boolean) {
-    try {
-      setAccess(await invoke<Access>("core_browser_use",{taskId,call:{type:"access",scope,enabled,expectedTab:page.tab}}));
-    } catch(reason) { setError(showError(reason)); }
-  }
   const previousTab = useRef<string>(undefined);
   useEffect(() => {
     const last = previousTab.current;
     previousTab.current = page.tab;
     pointer.current = null;
     if (!last) return;
-    setAccess(undefined);
     setSearch(null);
     setPromptText("");
     setImportSite(null);
@@ -221,7 +212,7 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
   // changes never switch the display from Chromium to a JPEG.
   const stream = open && !preparing && (!local || (shared && (!native || recording || startRequested)));
   const [editing, setEditing] = useState(false);
-  const hold = shared && open && (editing || (!!mode && !native) || !!access || !!page.dialog ||
+  const hold = shared && open && (editing || (!!mode && !native) || !!page.dialog ||
     profileName !== null || importSite !== null || engineOpen);
   useEffect(() => {
     if (!hold || !page.tab) return;
@@ -253,7 +244,6 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
     if (!open) {
       stopRecording.current?.();
       setEngineOpen(false);
-      setAccess(undefined);
       setProfileName(null);
       setImportSite(null);
       setMode(null);
@@ -671,7 +661,7 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
       <BrowserButton icon="plus" label={t("browserUse.newTab")} tooltip={tabsFull ? t("browserUse.tabLimit") : undefined}
         disabled={pending || tabsFull} onClick={()=>void command("new_tab")} />
     </div>}
-    {page.dialog && canInput && open && !modal && !access && !engineOpen && <AppDialog
+    {page.dialog && canInput && open && !modal && !engineOpen && <AppDialog
       title={page.dialog.type === "beforeunload" ? t("browserUse.leaveTitle") : t("browserUse.dialogFrom", { site: dialogSite })}
       onCancel={() => void respondToDialog(page.dialog?.type === "alert")} onSubmit={() => void respondToDialog(true)}
       actions={page.dialog.type === "alert"
@@ -688,13 +678,6 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
       </label>}
     </AppDialog>}
     {engineOpen && <BrowserComponentDialog key={taskId} remoteTask={remote ? taskId : undefined} onClose={() => setEngineOpen(false)} />}
-    {access && <AppDialog title={t("browserUse.access")} returnFocus={settings} onCancel={()=>setAccess(undefined)}
-      actions={<><DialogButton onClick={() => { setAccess(undefined); setEngineOpen(true); }}>{t("browserUse.engine")}</DialogButton>
-        <DialogButton onClick={()=>setAccess(undefined)}>{t("common.close")}</DialogButton></>}>
-      <div className="preview-settings">{(["global","project","profile"] as const).map(scope=>scope==="profile"&&!page.profile?null:
-        <label key={scope}><input type="checkbox" checked={access[scope]} onChange={e=>void permissions(scope,e.target.checked)}/>
-          {t(`browserUse.${scope}`)} {scope==="profile"&&page.profile}</label>)}</div>
-    </AppDialog>}
     <div className="browser-toolbar workspace-toolbar">
       <form className="browser-address" aria-busy={!!page.loading} onSubmit={navigate}>
         <div className="browser-buttons">
@@ -763,13 +746,13 @@ export function BrowserPanel({ projectId, timeline = [], taskId, open, running, 
             disabled={pending} onClick={() => void screenshot(Boolean(onAttach))} />}
           {page.open && <BrowserButton icon="display" label={t("browserUse.viewport")} aria-expanded={options}
             aria-pressed={options || !!preset || zoom !== 100} onClick={() => { setMode(null); setOptions(!options); }} />}
-          <BrowserButton ref={settings} icon="more" label={t("browserUse.more")} aria-haspopup="menu" disabled={pending}
+          <BrowserButton icon="more" label={t("browserUse.more")} aria-haspopup="menu" disabled={pending}
             onClick={event => void browserMenu(event, [
               page.open && (native || !!page.image) && !recording && !startRequested && { label: t("browserUse.record"), onSelect: toggleRecording },
               page.open && { label: t("historyBrowser.search"), disabled: !canInput, onSelect: showSearch },
               page.open && !!onAttach && { label: t("browserUse.screenshot"), onSelect: () => screenshot(false) },
               "separator",
-              { label: t("browserUse.access"), onSelect: () => void permissions() },
+              { label: t("browserUse.engine"), onSelect: () => setEngineOpen(true) },
               page.open && { label: t("browserUse.closePage"), onSelect: () => { void command("close"); } },
             ])} />
         </div>

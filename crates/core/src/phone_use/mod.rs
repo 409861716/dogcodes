@@ -449,6 +449,38 @@ impl Core {
             .remove(id);
     }
 
+    /// Dependency maintenance is scoped to a host, independent of the selected device.
+    pub async fn phone_tools(&self, request: Value) -> Result<Value, String> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            target: Option<TargetId>,
+            action: String,
+        }
+        let Request { target, action } =
+            serde_json::from_value(request).map_err(|e| e.to_string())?;
+        let driver = self.phone_use.driver(target.as_ref())?;
+        match action.as_str() {
+            "inspect" => {
+                let (tools, ios) = tokio::join!(
+                    driver.ios.tools(&driver),
+                    driver.run("xcrun", &["--find", "simctl"])
+                );
+                Ok(json!({"versions":tools?, "ios":ios.is_ok()}))
+            }
+            "status" => Ok(ios::Hid::status(&driver).await),
+            "input" | "reader" => {
+                driver.ios.ensure(&driver, action == "reader").await?;
+                Ok(Value::Null)
+            }
+            "updateReader" => {
+                driver.ios.setup_reader(&driver).await?;
+                Ok(Value::Null)
+            }
+            _ => Err("Unknown device tool.".into()),
+        }
+    }
+
     pub async fn phone_use(&self, task: &TaskId, mut request: Value) -> Result<Value, String> {
         let expected = request
             .as_object_mut()
@@ -465,7 +497,7 @@ impl Core {
                     session.status(&state)
                 }
                 None => {
-                    json!({"selected":null,"agentEnabled":false,"manual":false,"controlBlocked":false,"revision":0,"agentOpen":0})
+                    json!({"selected":null,"agentEnabled":true,"agentActive":false,"manual":false,"controlBlocked":false,"revision":0,"agentOpen":0})
                 }
             });
         }
@@ -501,7 +533,6 @@ impl Core {
                 {
                     return Err("Release manual control before switching hosts.".into());
                 }
-                session.permission.allow(false);
                 self.revoke_phone_use(task).await;
             }
             let action = if boot {
@@ -511,7 +542,7 @@ impl Core {
             };
             let project = target == workspace.target_id;
             // Select/boot binds only after success. A failed launch leaves the old
-            // driver and attachment together, with its Agent grant revoked.
+            // driver and attachment together, with the old turn revoked.
             let result = session
                 .execute(
                     &driver,
@@ -532,7 +563,6 @@ impl Core {
             if !follow {
                 self.phone_use.driver(target.as_ref())?;
             }
-            session.permission.allow(false);
             self.revoke_phone_use(task).await;
             let mut state = session.state.lock().await;
             session.unbind(&mut state, false)?;
@@ -577,7 +607,6 @@ impl Core {
             Ok(driver) => driver,
             // An offline host cannot perform shutdown, but we can still detach locally.
             Err(_) if matches!(call, Call::Close { shutdown: false }) => {
-                session.permission.allow(false);
                 self.revoke_phone_use(task).await;
                 let mut state = session.state.lock().await;
                 session.unbind(&mut state, false)?;
@@ -740,6 +769,13 @@ impl Session {
             .map(|attached| attached.device.clone())
     }
 
+    fn agent_active(&self) -> bool {
+        self.permission.allowed()
+            && self.endpoints.try_lock().map_or(true, |endpoints| {
+                endpoints.values().any(mcp::Endpoint::in_use)
+            })
+    }
+
     fn status(&self, state: &State) -> Value {
         let attached = self.attachment();
         let owner = attached
@@ -750,7 +786,7 @@ impl Session {
                 a.device.platform == Platform::Ios && a.driver.upgrade().is_some_and(|d| d.ios.running(&a.device.id))
             }),
             "testIme":state.test_ime,"selected":attached.as_ref().map(|attached| &attached.device),
-            "agentEnabled":self.permission.allowed(),"manual":owner == Some(self.id),
+            "agentEnabled":self.permission.allowed(),"agentActive":self.agent_active(),"manual":owner == Some(self.id),
             "controlBlocked":owner.is_some_and(|owner| owner != self.id),
             "revision":state.revision,"agentOpen":state.agent_open
         })
@@ -976,7 +1012,7 @@ impl Session {
                 enabled,
             } if !agent && expected == device && device.physical() => {
                 let _operations = access.operations.lock().await;
-                access.authorize(self.id, false, self.permission.allowed() && enabled)?;
+                access.authorize(self.id, false, self.agent_active() && enabled)?;
                 state.test_ime = enabled;
                 if !enabled {
                     driver.ios.close(driver, &device.id).await;
@@ -984,7 +1020,7 @@ impl Session {
             }
             Call::Stop | Call::Close { shutdown: true } => {
                 let mut control =
-                    access.authorize(self.id, agent, !agent && self.permission.allowed())?;
+                    access.authorize(self.id, agent, !agent && self.agent_active())?;
                 tokio::select! {
                     biased;
                     () = cancelled(&mut control) => return Err("Device control changed.".into()),
@@ -1100,7 +1136,7 @@ impl Session {
                     _ => None,
                 };
                 let mut control =
-                    access.authorize(self.id, agent, !agent && self.permission.allowed())?;
+                    access.authorize(self.id, agent, !agent && self.agent_active())?;
                 tokio::select! {
                     biased;
                     () = cancelled(&mut control) => return Err("Device control changed.".into()),

@@ -10,6 +10,7 @@ import { once } from "node:events";
 const cef = process.argv.includes("--cef");
 const fallback = process.argv.includes("--fallback");
 const android = process.argv.includes("--android");
+const ios = process.argv.includes("--ios");
 if (fallback && process.platform === "win32") throw Error("Fallback fixture requires /usr/bin/false");
 const host = "127.0.0.1";
 const devUrl = "http://127.0.0.1:14379";
@@ -40,7 +41,7 @@ const { promise, resolve: finish } = Promise.withResolvers();
 const server = http.createServer(async (req, res) => {
   if (req.url === "/" || req.url === "/index.html" || (process.argv.includes("--sidebar") && req.url.startsWith("/index.html?reviewTask="))) {
     res.setHeader("Content-Type", "text/html");
-    res.end(await vite.transformIndexHtml("/", source.replace("const android = false;", "const android = " + android + ";").replace("const fallback = false;", "const fallback = " + fallback + ";")));
+    res.end(await vite.transformIndexHtml("/", source.replace("const ios = false;", "const ios = " + ios + ";").replace("const android = false;", "const android = " + android + ";").replace("const fallback = false;", "const fallback = " + fallback + ";")));
   } else if (req.url.startsWith("/results?")) {
     const message = new URL(req.url, devUrl).searchParams.get("message");
     console.log(message);
@@ -81,7 +82,7 @@ try {
   await once(server, "listening");
   app = spawn(binary, [], { env: { ...process.env, DOGCODES_REVIEW_MANUAL: "1", ...(cef && { DOGCODES_TEST_CEF: "1" }), ...(fallback && { DOGCODES_CHROMIUM_PATH: "/usr/bin/false" }) }, stdio: "inherit" });
   app.on("exit", () => finish("Desktop exited early"));
-  timeout = setTimeout(() => finish("Desktop acceptance timed out"), cef ? 300000 : android ? 120000 : fallback ? 180000 : 45000);
+  timeout = setTimeout(() => finish("Desktop acceptance timed out"), cef ? 300000 : android || ios ? 120000 : fallback ? 180000 : 45000);
   const status = await promise;
   if (status !== "END ok") throw Error(status);
 } finally {

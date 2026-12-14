@@ -38,7 +38,13 @@
 }
 .phone-devices > .loading-status--panel { margin: auto; }
 .phone-device-group h3 {
-  margin: 0 0 7px 2px;
+  margin: 0 0 8px 2px;
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 600;
+}
+.phone-device-platform + .phone-device-platform { margin-top: 12px; }
+.phone-device-platform h4 {
+  margin: 0 0 5px 2px;
   color: var(--muted);
   font-size: calc(12px * var(--ui-scale));
   font-weight: 500;
@@ -78,19 +84,6 @@
 .phone-device-row .app-dialog-button { flex: none; min-height: 28px; padding: 4px 10px; font-size: calc(12px * var(--ui-scale)); }
 .phone-device-row .app-dialog-button svg { width: 13px; height: 13px; }
 .phone-device-row .loading-status { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-scale)); }
-.phone-devices-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 14px;
-  margin-top: auto;
-  padding: 12px 2px 0;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: calc(12px * var(--ui-scale));
-}
-.phone-agent-toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .phone-link {
   padding: 0;
   border: 0;
@@ -269,7 +262,7 @@
 }
 
 /* Header and device-bar icon buttons, like the browser panel's. */
-.phone-panel :is(.phone-devices-footer, .phone-device-bar, .preview-tabs) .panel-toggle {
+.phone-panel :is(.phone-device-bar, .preview-tabs) .panel-toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -283,15 +276,15 @@
   background: transparent;
   cursor: pointer;
 }
-.phone-panel :is(.phone-devices-footer, .phone-device-bar) .panel-toggle svg { width: 18px; height: 18px; }
+.phone-panel .phone-device-bar .panel-toggle svg { width: 18px; height: 18px; }
 .phone-panel .preview-tabs .panel-toggle { width: var(--toolbar-button); height: var(--toolbar-button); }
 .phone-panel .preview-tabs .panel-toggle svg { width: var(--toolbar-icon); height: var(--toolbar-icon); }
-.phone-panel :is(.phone-devices-footer, .phone-device-bar, .preview-tabs) .panel-toggle:is(:hover:not(:disabled), [aria-expanded="true"]) {
+.phone-panel :is(.phone-device-bar, .preview-tabs) .panel-toggle:is(:hover:not(:disabled), [aria-expanded="true"]) {
   color: inherit;
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
-.phone-panel :is(.phone-devices-footer, .phone-device-bar, .preview-tabs) .panel-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
-.phone-panel :is(.phone-devices-footer, .phone-device-bar, .preview-tabs) .panel-toggle:disabled { opacity: .45; cursor: default; }
+.phone-panel :is(.phone-device-bar, .preview-tabs) .panel-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.phone-panel :is(.phone-device-bar, .preview-tabs) .panel-toggle:disabled { opacity: .45; cursor: default; }
 
 .phone-tabs > span { color: var(--muted); }
 .phone-source-name {
@@ -301,10 +294,20 @@
 }
 .phone-source-settings { display: grid; gap: 4px; }
 .phone-source-settings p { margin: 0 0 10px; color: var(--muted); line-height: 1.6; }
-.phone-source-settings label {
-  display: flex; gap: 10px; align-items: center; padding: 9px 10px; cursor: pointer;
+.phone-source-row {
+  display: flex; align-items: center; gap: 10px; padding: 0 10px;
   border-radius: 8px; background: color-mix(in srgb, currentColor 4%, transparent);
 }
 .phone-source-settings input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
 .phone-source-settings label span { overflow-wrap: anywhere; }
 .phone-source-settings small { display: block; margin-top: 3px; color: var(--muted); }
+
+.phone-source-row label {
+  display: flex; flex: 1; min-width: 0; gap: 10px; align-items: center; padding: 9px 0; cursor: pointer;
+}
+.phone-source-row .phone-link { max-width: 45%; }
+.phone-tools-report { display: grid; gap: 8px; padding: 10px; font-size: calc(12px * var(--ui-scale)); }
+.phone-tools-report > div { display: flex; justify-content: space-between; gap: 12px; overflow-wrap: anywhere; }
+.phone-tools-report > div span { color: var(--muted); text-align: right; }
+.phone-tools-report footer { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.phone-setup-status { padding: 10px 14px; }

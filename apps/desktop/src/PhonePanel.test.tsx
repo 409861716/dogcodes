@@ -22,6 +22,8 @@ it("previews the selected simulator and stops capturing when the panel closes", 
   const onWorkspaceTab = vi.fn();
   const devices = [
     { platform: "ios", id: "ipad", name: "iPad", ready: false, version: "iOS 27.0" },
+    { platform: "android", id: "usb", name: "USB phone", ready: true, physical: true },
+    { platform: "ios", id: "ios-usb", name: "USB iPhone", ready: true, physical: true },
     { platform: "android", id: "emulator-5554", name: "Pixel", ready: true },
   ];
   let selected: DeviceRef | null = null;
@@ -49,18 +51,27 @@ it("previews the selected simulator and stops capturing when the panel closes", 
     expect(host.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("aria-label")).toBe("Device");
     expect([...host.querySelectorAll(".phone-panel-header .review-window-controls button")]
       .map(button => button.getAttribute("aria-label"))).toEqual(["Float panel", "Close sidebar"]);
-    expect(host.querySelector('.phone-tabs [aria-haspopup="dialog"]')).toBeNull();
+    expect(host.querySelector('.phone-tabs [aria-label="Device sources"]')).toBeTruthy();
     await act(async () => click("Browser"));
     expect(onBrowser).toHaveBeenCalledOnce();
     expect(host.querySelector("img")).toBeNull();
-    // Devices are listed by platform with their release and state.
-    expect([...host.querySelectorAll(".phone-device-group h3")].map(heading => heading.textContent)).toEqual(["iOS Simulators", "Android Devices"]);
+    // Group by hardware type even when Android phones and emulators are interleaved.
+    expect([...host.querySelectorAll(".phone-device-group h3")].map(heading => heading.textContent)).toEqual(["Simulators", "Physical Devices"]);
+    expect([...host.querySelectorAll(".phone-device-group")].map(group =>
+      [...group.querySelectorAll(".phone-device-platform")].map(section => [
+        section.querySelector("h4")?.textContent,
+        ...[...section.querySelectorAll("strong")].map(name => name.textContent),
+      ])
+    )).toEqual([
+      [["iOS", "iPad"], ["Android", "Pixel"]],
+      [["iOS", "USB iPhone"], ["Android", "USB phone"]],
+    ]);
     expect(host.querySelector(".phone-device-text")?.textContent).toBe("iPadiOS 27.0 · Stopped");
     await act(async () => click("Start iPad"));
     expect(mock).toHaveBeenCalledWith("core_phone_use", { taskId: "task", call: { type: "boot", device: { platform: "ios", id: "ipad" } } });
     await act(async () => vi.advanceTimersByTimeAsync(1800));
     expect(host.querySelector("img")?.alt).toBe("iPad");
-    expect(host.querySelector('.phone-tabs [aria-haspopup="dialog"]')).toBeNull();
+    expect(host.querySelector('.phone-tabs [aria-label="Device sources"]')).toBeTruthy();
     // iOS has no Back or Recents buttons.
     expect(host.querySelector('[role="toolbar"] button[aria-label="Back"]')).toBeNull();
 
@@ -273,8 +284,10 @@ it("lists a connected phone as a physical Android device that cannot be stopped"
   const root = createRoot(host);
   try {
     await act(async () => root.render(<I18nProvider language="en"><ContextMenuHost /><PhonePanel taskId="phone-task" onClose={() => {}} /></I18nProvider>));
-    expect(host.querySelector(".phone-device-group h3")?.textContent).toBe("Android Devices");
-    expect(host.querySelector(".phone-device-text")?.textContent).toBe("HUAWEI BRE-AL80Android 12.0 · Physical · Running");
+    expect(host.querySelectorAll(".phone-device-group")).toHaveLength(1);
+    expect(host.querySelector(".phone-device-group h3")?.textContent).toBe("Physical Devices");
+    expect([...host.querySelectorAll(".phone-device-platform h4")].map(node => node.textContent)).toEqual(["Android"]);
+    expect(host.querySelector(".phone-device-text")?.textContent).toBe("HUAWEI BRE-AL80Android 12.0 · Running");
     await act(async () => (host.querySelector(".phone-device-row button") as HTMLButtonElement).click());
     await act(async () => (host.querySelector('[aria-label="Device actions"]') as HTMLButtonElement).click());
     const items = [...document.querySelectorAll('[role="menuitem"]')].map(item => item.textContent);
@@ -576,7 +589,6 @@ it("reads the device inventory only when something may have changed", async () =
     const { call } = payload as { call: { type: string; enabled?: boolean } };
     if (call.type === "status") return session;
     if (call.type === "list") return { devices: [{ platform: "android", id: "emulator-5554", name: "Pixel", ready: true }], available: true, session };
-    if (call.type === "allowAgent") { session = { ...session, agentEnabled: call.enabled === true }; return session; }
     return {};
   });
   const calls = (type: string) => mock.mock.calls.filter(([, payload]) => (payload as { call?: { type: string } })?.call?.type === type).length;
@@ -596,9 +608,10 @@ it("reads the device inventory only when something may have changed", async () =
     await act(async () => vi.advanceTimersByTimeAsync(2000));
     expect(calls("list")).toBe(3);
 
-    // So does finishing an operation from the panel.
-    await act(async () => (host.querySelector('[role="switch"]') as HTMLButtonElement).click());
-    expect(calls("allowAgent")).toBe(1);
+    expect(host.querySelector('[role="switch"]')).toBeNull();
+    expect(calls("allowAgent")).toBe(0);
+    session = { ...session, agentActive: true };
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
     expect(calls("list")).toBe(4);
 
     // Nothing is read while the window is hidden.
@@ -614,6 +627,49 @@ it("reads the device inventory only when something may have changed", async () =
     host.remove();
     visibility.mockRestore();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps manual input available until an Agent uses the device and restores it after the turn", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const selected = { platform: "android", id: "emulator-5554" } as const;
+  const session = { ...noDevice, selected };
+  vi.mocked(invoke).mockImplementation(async (_, payload) => {
+    const { call } = payload as { call: { type: string; enabled?: boolean } };
+    if (call.type === "list") return { devices: [{ ...selected, name: "Pixel", ready: true }], available: true, session: { ...session } };
+    if (call.type === "manual") session.manual = !!call.enabled;
+    if (call.type === "frame") return { device: selected, image: "YQ==", width: 100, height: 200 };
+    return { ...session };
+  });
+  try {
+    await act(async () => root.render(<I18nProvider language="en"><PhonePanel taskId="control" onClose={() => {}} /></I18nProvider>));
+    const home = () => host.querySelector<HTMLButtonElement>('.phone-rail [aria-label="Home"]')!;
+    const control = () => host.querySelector<HTMLButtonElement>(".phone-panel-access button");
+    expect(home().disabled).toBe(false);
+    expect(control()).toBeNull();
+    session.agentActive = true;
+    await act(async () => vi.advanceTimersByTimeAsync(2100));
+    expect(home().disabled).toBe(true);
+    expect(control()?.textContent).toBe("Take control");
+    await act(async () => control()!.click());
+    expect(home().disabled).toBe(false);
+    await act(async () => control()!.click());
+    expect(home().disabled).toBe(true);
+    session.agentActive = false;
+    await act(async () => vi.advanceTimersByTimeAsync(2100));
+    expect(control()).toBeNull();
+    expect(home().disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }
 });

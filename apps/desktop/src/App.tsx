@@ -7,9 +7,6 @@ import { ExecutionTargets, HostProjectDialog, TargetOfflineBanner } from "./Exec
 import type { TargetEntry } from "./executionTargetClient";
 import { GitCredentialPrompt } from "./GitCredentialPrompt";
 import { AppUpdateNotice } from "./AppUpdateNotice";
-import { PhoneSourceSettings } from "./PhoneSourceSettings";
-import { BrowserComponentDialog } from "./BrowserComponentDialog";
-import { ComputerUseControl } from "./ComputerUseControl";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { AttachmentUploadRecovery } from "./AttachmentUploadRecovery";
 import {
@@ -286,9 +283,6 @@ function ThemeOptionIcon({ kind }: { kind: UiTheme }) {
 }
 
 function PreferencesMenu({
-  onDeviceSources,
-  onBrowserComponent,
-  client,
   open,
   section,
   language,
@@ -305,13 +299,10 @@ function PreferencesMenu({
   anchorRef,
   popoverRef,
 }: {
-  client: CoreClient;
   anchorRef: RefObject<HTMLElement | null>;
   popoverRef: RefObject<HTMLDivElement | null>;
   notifications: boolean;
   onNotifications: (enabled: boolean) => void;
-  onDeviceSources: () => void;
-  onBrowserComponent: () => void;
   open: boolean;
   section: PreferencesSection;
   language: UiLanguage;
@@ -438,20 +429,9 @@ function PreferencesMenu({
           ))}
         </span>
       </div>
-      {isTauri() && <button type="button" role="switch" aria-checked={notifications} aria-label={t("attention.notifications")} className="computer-use-settings-toggle" onClick={() => onNotifications(!notifications)}>
-        <PreferencesIcon kind="notifications" /><span>{t("attention.notifications")}</span><span className="computer-use-switch" aria-hidden="true"><span /></span>
+      {isTauri() && <button type="button" role="switch" aria-checked={notifications} aria-label={t("attention.notifications")} className="preferences-switch" onClick={() => onNotifications(!notifications)}>
+        <PreferencesIcon kind="notifications" /><span>{t("attention.notifications")}</span><span className="preferences-switch-track" aria-hidden="true"><span /></span>
       </button>}
-      {isTauri() && <button type="button" role="menuitem" onClick={onBrowserComponent}>
-        <svg className="preferences-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
-        <span>{t("browserUse.engine")}</span><span aria-hidden="true">›</span>
-      </button>}
-      {isTauri() && <button type="button" role="menuitem" onClick={onDeviceSources}>
-        <svg className="preferences-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-          <rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18.5h4" />
-        </svg>
-        <span>{t("phoneUse.sources")}</span><span aria-hidden="true">›</span>
-      </button>}
-      <ComputerUseControl client={client} />
       {optionMenu}
     </div>,
     document.body,
@@ -586,8 +566,6 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [loadedTaskId, setLoadedTaskId] = useState<TaskId | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
-  const [deviceSourcesOpen, setDeviceSourcesOpen] = useState(false);
-  const [engineOpen, setEngineOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [preferencesSection, setPreferencesSection] = useState<PreferencesSection>(null);
   const [uiLanguage, setUiLanguage] = useState<UiLanguage>(() => readPreference("dogcodes.ui.language", "system"));
@@ -1555,13 +1533,7 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
             <span className="brand-name">dog.codes</span>
             <svg className="preferences-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
           </button>
-          {deviceSourcesOpen && <PhoneSourceSettings onClose={() => setDeviceSourcesOpen(false)}
-            onManage={() => { setDeviceSourcesOpen(false); setActiveView("targets"); }} />}
-          {engineOpen && <BrowserComponentDialog onClose={() => setEngineOpen(false)} />}
           <PreferencesMenu
-            onDeviceSources={() => { setPreferencesOpen(false); setPreferencesSection(null); setDeviceSourcesOpen(true); }}
-            onBrowserComponent={() => { setPreferencesOpen(false); setPreferencesSection(null); setEngineOpen(true); }}
-            client={client}
             anchorRef={preferencesRef}
             popoverRef={preferencesPopoverRef}
             open={preferencesOpen}
@@ -1766,6 +1738,7 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
         closeRef={closeWorkspace} onClose={() => setReviewOpen(false)}
         onDetach={reviewWindow.available && !reviewWindow.opening ? view => void reviewWindow.detach(view) : undefined}>
       {isTauri() && <PhoneDocks tasks={snapshot.tasks.map(task => task.taskId)} selectedTaskId={selectedTaskId} open={phoneOpen}
+        onManageTargets={() => setActiveView("targets")}
         onClose={() => setReviewOpen(false)} onBrowser={openBrowserPanel} onWorkspaceTab={(_, tab) => selectWorkspace(tab)}
         onAttach={sending ? undefined : files => void attachments.add(files)} />}
       <PendingExecutorContext.Provider value={pendingExecutors}><AgentQuotaContext.Provider value={quotaViews}>

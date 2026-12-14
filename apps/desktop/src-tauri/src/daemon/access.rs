@@ -90,6 +90,7 @@ pub(crate) fn method_access(method: &str) -> Option<MethodAccess> {
         | "remote_control"
         | "target_control"
         | "browser_use"
+        | "phone_tools"
         | "phone_use"
         | "phone_video_watch"
         | "computer_use"
@@ -171,6 +172,7 @@ mod tests {
         for method in [
             "is_idle",
             "browser_use",
+            "phone_tools",
             "phone_use",
             "phone_video_watch",
             "computer_use",

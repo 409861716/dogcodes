@@ -8,6 +8,8 @@ import { LoadingStatus } from "./LoadingStatus";
 import { replaceContextMenu, showContextMenu } from "./ContextMenu";
 import { usePreviewDock } from "./PreviewDock";
 import { hostKey, usePhoneSources } from "./phoneSources";
+import { PhoneSourceSettings } from "./PhoneSourceSettings";
+import { useSimulatorTools } from "./PhoneTools";
 import { TabBar } from "./TabBar";
 import { WorkspaceTabs, type WorkspaceTab } from "./WorkspaceTabs";
 import { copyText } from "./clipboard";
@@ -21,6 +23,7 @@ import "./agentManagement.css";
 import "./phonePanel.css";
 
 const glyphs = {
+  sources: "M3 4h18v6H3zM3 14h18v6H3zM6.5 7h.5m-.5 10h.5",
   refresh: "M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9",
   phone: "M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM11 18.5h2",
   home: "M3 11l9-7 9 7m-2-2v11H5V9",
@@ -66,7 +69,7 @@ const settingOrder: DeviceSetting[] = ["reduceMotion", "increaseContrast", "redu
 const sameDevice = (state: DeviceState, device: Device) => state.selected && deviceKey(state.selected) === deviceKey(device);
 /** What the cheap status read can show changed since the last full inventory. */
 const sessionKey = (state: DeviceState) => JSON.stringify([state.revision, state.selected && deviceKey(state.selected),
-  state.previewReady, state.agentEnabled, state.manual, state.controlBlocked, state.testIme, state.agentOpen]);
+  state.previewReady, state.agentEnabled, state.agentActive, state.manual, state.controlBlocked, state.testIme, state.agentOpen]);
 
 /**
  * Each conversation's Device panel stays mounted after its first opening and is hidden when
@@ -84,16 +87,18 @@ export function PhoneDocks({ tasks, selectedTaskId, open, onBrowser, onWorkspace
     visible={open && id === selectedTaskId} onBrowser={() => onBrowser(id)} onWorkspaceTab={tab => onWorkspaceTab(id, tab)} />)}</>;
 }
 
-export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowser, onWorkspaceTab }: {
+export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowser, onManageTargets, onWorkspaceTab }: {
   taskId: string; onClose: () => void; onAttach?: (files: File[]) => void;
   /** A hidden panel stays mounted, like the other workspace tabs, but reads nothing. */
   visible?: boolean;
+  onManageTargets?: () => void;
   onBrowser?: () => void; onWorkspaceTab?: (tab: WorkspaceTab) => void;
 }) {
   const { t } = useI18n();
   const dock = usePreviewDock(onClose);
+  const sourcesButton = useRef<HTMLButtonElement>(null);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [tabs,setTabs] = useState<Device[]>([]);
-  const [tools,setTools] = useState<Record<string,string|null>>();
   const [inventory, setInventory] = useState<DeviceInventory>();
   // Reject queued input from a previous host even when the ADB serial matches.
   function phoneCall<T>(task: string, call: Parameters<typeof requestPhone>[1]) {
@@ -164,13 +169,16 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
   }, [selected, target]);
   const activeKey = (ref: DeviceRef) => hostKey({ ...ref, target });
   const selectedKey = session.selected ? activeKey(session.selected) : "";
-  const ready = selected?.ready === true || (!inventory && session.previewReady === true);
+  const setup = useSimulatorTools(taskId, target, Boolean(visible && selected?.ready &&
+    selected.platform === "ios" && !selected.physical && (inventory?.iosAvailable || inventory?.target !== undefined)));
+  const ready = !setup.blocked && (selected?.ready === true || (!inventory && session.previewReady === true));
   const currentFrame = frame && frame.target === target && activeKey(frame.device) === selectedKey ? frame : undefined;
   const videoMode = ready && visible && Boolean(selectedKey) && videoOff !== selectedKey && phoneVideoSupported();
   const currentVideo = videoMode && video?.key === selectedKey ? video : undefined;
   const showPoster = videoMode && !currentVideo && poster?.image && poster.target === target && activeKey(poster.device) === selectedKey;
   const hasScreen = Boolean(currentVideo || (!videoMode && currentFrame?.image));
-  const canInput = !session.controlBlocked && (!session.agentEnabled || session.manual);
+  const agentActive = session.agentActive ?? session.agentEnabled;
+  const canInput = !session.controlBlocked && (!agentActive || session.manual);
   // Touches follow the pointer. A host without live input replays each one as a gesture
   // when it ends; a connected iPhone takes only whole gestures.
   const liveTouch = Boolean(session.selected && !(session.selected.platform === "ios" && selected?.physical));
@@ -211,7 +219,7 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
   useEffect(() => { if (!visible) {
       release.current();
       setTool(undefined);
-      setTools(undefined);
+      setSourcesOpen(false);
       setConfirmStop(false);
     } }, [visible]);
 
@@ -681,7 +689,6 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
     if (session.manual && shell) shell.leave(close);
     else close();
   }
-  const setAgent = (enabled: boolean) => void operation<DeviceState>({ type: "allowAgent", enabled }, setSession);
   // The video canvas and the still image take the same touches.
   const screenEvents = {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
@@ -726,12 +733,12 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
     { icon: "rotate", label: t("phoneUse.rotate"), action: { type: "rotate", orientation: landscape ? "portrait" : "landscape" } },
   ];
   const state = (device: Device) => t(device.ready ? "phoneUse.running" : device.starting ? "phoneUse.starting" : "phoneUse.stopped");
-  const describe = (device: Device) => [device.version ?? (device.platform === "ios" ? "iOS" : "Android"), device.physical && t("phoneUse.physical"), state(device)]
+  const describe = (device: Device, includeKind = false) => [device.version || (device.platform === "ios" ? "iOS" : "Android"), includeKind && t(device.physical ? "phoneUse.physical" : "phoneUse.simulator"), state(device)]
     .filter(Boolean).join(" · ");
   const tabLabel = (device: Device) => multiple ? device.name + " · " + hostName(device.target) : device.name;
   const tabDetails = (device: Device) => {
     const current = catalog.devices.find(item => hostKey(item) === hostKey(device)) ?? (catalog.hosts.includes(device.target ?? null) ? device : undefined);
-    return tabLabel(device) + " · " + (current ? describe(current) : t("backendText.targetDeviceNotConnected"));
+    return tabLabel(device) + " · " + (current ? describe(current, true) : t("backendText.targetDeviceNotConnected"));
   };
   const screenLabel = selected?.name ?? t("phoneUse.simulator");
 
@@ -752,28 +759,27 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
           t(selected.physical ? "phoneUse.physical" : "phoneUse.simulator")].join(" · ") : screenLabel}</strong>
         {selected && <span>{state(selected)}</span>}
       </div>
-      {selected && !ready && !selected.starting && <DialogButton tone="primary" disabled={busy}
+      {selected && !selected.ready && !selected.starting && <DialogButton tone="primary" disabled={busy}
         onClick={() => openDevice(selected)}>{t("phoneUse.boot")}</DialogButton>}
       <button ref={stopButton} className="panel-toggle" type="button" aria-label={t("phoneUse.more")} data-tooltip={t("phoneUse.more")} aria-haspopup="menu"
         onClick={event => showContextMenu(event, [
-          { label: t("phoneUse.allowAgent"), hint: session.agentEnabled ? "✓" : undefined, onSelect: () => setAgent(!session.agentEnabled) },
           selected?.physical && session.selected && {label:t("phoneUse.ime"),hint:session.testIme?"✓":undefined,disabled:busy||!canInput,onSelect:()=>{
             if(session.selected)void operation<DeviceState>({type:"testIme",device:session.selected,enabled:!session.testIme},setSession);
           }},
-          inventory?.iosAvailable && { label: t("phoneUse.setupIos"), disabled: busy, onSelect: () => void operation({ type: "setupIos" }) },
           // As in the browser panel: the screenshot button attaches when there is a composer, the menu also saves.
           !!onAttach && hasScreen && { label: t("phoneUse.screenshot"), onSelect: () => screenshot(false) },
           ready && canInput && { label: t("phoneUse.lock"), onSelect: () => act({ type: "key", key: "lock" }) },
           ready && canInput && !selected?.physical && { label: `${t("phoneUse.stop")}…`, onSelect: () => setConfirmStop(true) },
         ], event.currentTarget)}><Glyph icon="more" /></button>
     </div>
-    {(ready || session.agentEnabled || session.manual || session.controlBlocked) && <div className="phone-panel-access">
+    {(agentActive || session.manual || session.controlBlocked) && <div className="phone-panel-access">
       <span>{t(session.controlBlocked ? "phoneUse.controlBlocked" : canInput ? "phoneUse.userControl" : "phoneUse.agentControl")}</span>
-      {!session.controlBlocked && (session.agentEnabled || session.manual) && <DialogButton disabled={busy || recording} onClick={toggleControl}>
+      {!session.controlBlocked && (agentActive || session.manual) && <DialogButton disabled={busy || recording} onClick={toggleControl}>
         {t(session.manual ? "phoneUse.release" : "phoneUse.takeover")}
       </DialogButton>}
     </div>}
     {errors}
+    {setup.feedback && <div className="phone-setup-status">{setup.feedback}</div>}
     <div className="phone-stage" data-rail={ready || undefined}>
       <div className="phone-frame" data-platform={session.selected?.platform} data-landscape={landscape || undefined}>
         {videoMode && <canvas key={selectedKey} ref={canvasNode} role="img" aria-label={screenLabel} className={canInput ? "is-interactive" : undefined}
@@ -781,7 +787,7 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
         {!videoMode && currentFrame?.image && <img ref={imageNode} src={`data:${currentFrame.mimeType ?? "image/png"};base64,${currentFrame.image}`} alt={screenLabel} draggable={false}
           className={canInput ? "is-interactive" : undefined} {...screenEvents} />}
         {showPoster && <img src={`data:image/png;base64,${poster.image}`} alt={screenLabel} draggable={false} />}
-        {!hasScreen && !showPoster && <div className="phone-frame-screen">
+        {!setup.blocked && !hasScreen && !showPoster && <div className="phone-frame-screen">
             {selected && !ready && !busy && !selected.starting
               ? <p className="phone-panel-status">{t("phoneUse.startPreview")}</p>
               : !frameError && <LoadingStatus layout="panel">{t(selected?.starting || busy ? "phoneUse.starting" : "phoneUse.loading")}</LoadingStatus>}
@@ -847,10 +853,10 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
     </div>
   </>;
 
-  const inspectTools = () => void operation<Record<string,string|null>>({ type: "tools" }, setTools);
-  const groups = (["ios", "android"] as const)
-    .map(platform => ({ platform, devices: catalog.devices.filter(device => device.platform === platform) }))
-    .filter(group => group.devices.length);
+  const groups = [
+    { kind: "simulator", title: t("phoneUse.simulators"), devices: catalog.devices.filter(device => !device.physical) },
+    { kind: "physical", title: t("phoneUse.physicalDevices"), devices: catalog.devices.filter(device => device.physical) },
+  ].filter(group => group.devices.length);
   const deviceList = <div className="phone-devices">
     {error && <InlineError className="phone-panel-error" onDismiss={() => setError("")}>{error}</InlineError>}
     {listError && listError !== error && <InlineError className="phone-panel-error">{listError}</InlineError>}
@@ -863,37 +869,33 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
       <strong>{t("phoneUse.emptyTitle")}</strong>
       <p>{t(catalog.available ? "phoneUse.empty" : "phoneUse.setup")}</p>
     </div>}
-    {groups.map(({ platform, devices }) => <section key={platform} className="phone-device-group" aria-labelledby={`phone-group-${platform}`}>
-      <h3 id={`phone-group-${platform}`}>{t(platform === "ios" ? "phoneUse.iosSimulators" : "phoneUse.androidDevices")}</h3>
-      <ul>
-        {devices.map(device => {
-          const label = t(device.ready ? "phoneUse.open" : "phoneUse.boot");
-          return <li key={hostKey(device)} className="phone-device-row" data-running={device.ready || undefined}>
-            <span className="phone-device-tile" aria-hidden="true"><PhoneIcon /></span>
-            <span className="phone-device-text"><strong>{device.name}</strong><span>{describe(device)}</span></span>
-            {multiple && <span className="phone-source-name" data-tooltip={hostName(device.target)}>{hostName(device.target)}</span>}
-            {device.starting || opening === hostKey(device) && !device.ready
-              ? <LoadingStatus>{t("phoneUse.starting")}</LoadingStatus>
-              : <DialogButton tone={device.ready ? "primary" : "default"} aria-label={`${label} ${tabLabel(device)}`}
-                disabled={busy || recording || session.manual} onClick={() => openDevice(device)}>
-                <Glyph icon={device.ready ? "open" : "play"} />{label}
-              </DialogButton>}
-          </li>;
-        })}
-      </ul>
+    {groups.map(({ kind, title, devices }) => <section key={kind} data-kind={kind} className="phone-device-group" aria-labelledby={`phone-group-${kind}`}>
+      <h3 id={`phone-group-${kind}`}>{title}</h3>
+      {(["ios", "android"] as const).map(platform => {
+        const rows = devices.filter(device => device.platform === platform);
+        if (!rows.length) return null;
+        const headingId = `phone-group-${kind}-${platform}`;
+        return <div key={platform} className="phone-device-platform">
+          <h4 id={headingId}>{platform === "ios" ? "iOS" : "Android"}</h4>
+          <ul aria-labelledby={headingId}>
+            {rows.map(device => {
+              const label = t(device.ready ? "phoneUse.open" : "phoneUse.boot");
+              return <li key={hostKey(device)} className="phone-device-row" data-platform={device.platform} data-running={device.ready || undefined}>
+                <span className="phone-device-tile" aria-hidden="true"><PhoneIcon /></span>
+                <span className="phone-device-text"><strong>{device.name}</strong><span>{describe(device)}</span></span>
+                {multiple && <span className="phone-source-name" data-tooltip={hostName(device.target)}>{hostName(device.target)}</span>}
+                {device.starting || opening === hostKey(device) && !device.ready
+                  ? <LoadingStatus>{t("phoneUse.starting")}</LoadingStatus>
+                  : <DialogButton tone={device.ready ? "primary" : "default"} aria-label={`${label} ${tabLabel(device)}`}
+                    disabled={busy || recording || session.manual} onClick={() => openDevice(device)}>
+                    <Glyph icon={device.ready ? "open" : "play"} />{label}
+                  </DialogButton>}
+              </li>;
+            })}
+          </ul>
+        </div>;
+      })}
     </section>)}
-    <div className="phone-devices-footer">
-      <button type="button" className="phone-link" data-tooltip={hostName(target)} disabled={busy} onClick={inspectTools}>{t("phoneUse.helper")}</button>
-      {inventory && catalog.hosts.includes(target) && <>
-        <label className="phone-agent-toggle">
-          <button type="button" role="switch" className="agent-enabled-switch" aria-checked={session.agentEnabled} disabled={busy}
-            onClick={() => setAgent(!session.agentEnabled)}><span /></button>
-          {t("phoneUse.allowAgent")}{multiple && " · " + hostName(target)}
-        </label>
-        {inventory.iosAvailable && <button type="button" className="phone-link" disabled={busy}
-          onClick={() => void operation({ type: "setupIos" })}>{t("phoneUse.setupIos")}</button>}
-      </>}
-    </div>
   </div>;
 
 
@@ -926,13 +928,17 @@ export function PhonePanel({ taskId, visible = true, onClose, onAttach, onBrowse
       {!session.selected && <button className="panel-toggle" type="button" disabled={busy}
         aria-label={t("reviewPanel.refresh")} data-tooltip={t("reviewPanel.refresh")}
         onClick={() => { refreshDevices.current(); catalog.refresh(); }}><Glyph icon="refresh" /></button>}
+      <button ref={sourcesButton} className="panel-toggle" type="button" aria-haspopup="dialog" aria-expanded={sourcesOpen}
+        aria-label={t("phoneUse.sources")} data-tooltip={t("phoneUse.sources")} onClick={() => setSourcesOpen(true)}>
+        <Glyph icon="sources" />
+      </button>
     </div>
-    {tools && <AppDialog title={multiple ? t("phoneUse.helper") + " · " + hostName(target) : t("phoneUse.helper")} onCancel={()=>setTools(undefined)} actions={<>
-      <DialogButton disabled={busy} onClick={()=>{void operation({type:"setupReader"},()=>{ void phoneCall<Record<string,string|null>>(taskId,{type:"tools"}).then(setTools).catch(reason=>setError(userFacingError(reason,failed))); });}}>{t("phoneUse.updateHelper", { name: "agent-device" })}</DialogButton>
-      <DialogButton onClick={()=>setTools(undefined)}>{t("common.close")}</DialogButton></>}>
-      <div className="preview-settings">{Object.entries(tools).map(([tool,version])=><div key={tool}><strong>{tool}</strong> · {version||"—"}</div>)}</div>
-      {error && <InlineError onDismiss={() => setError("")}>{error}</InlineError>}
-    </AppDialog>}
+    {sourcesOpen && visible && <PhoneSourceSettings returnFocus={sourcesButton} detachedTask={shell?.standalone ? taskId : undefined}
+      onClose={() => setSourcesOpen(false)} onManage={onManageTargets && (() => {
+        setSourcesOpen(false);
+        if (shell) shell.leave(onManageTargets);
+        else onManageTargets();
+      })} />}
     {session.selected ? deviceView : deviceList}
     {confirmStop && <ConfirmDialog title={t("phoneUse.stop")} tone="danger" returnFocus={stopButton} confirmLabel={t("phoneUse.stop")}
       busy={busy} onCancel={() => setConfirmStop(false)}

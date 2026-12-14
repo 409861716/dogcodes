@@ -482,9 +482,9 @@ it("keeps the native surface through menu, focus and picker changes without fetc
     const recordAction = () => vi.mocked(Menu.new).mock.calls.at(-1)?.[0]?.items?.find(
       item => "text" in item && item.text === "Record"
     ) as { action: () => void } | undefined;
-    expect(vi.mocked(Menu.new).mock.calls.at(-1)?.[0]?.items).toContainEqual(
-      expect.objectContaining({ text: "Browser access for Agent" }),
-    );
+    const items = vi.mocked(Menu.new).mock.calls.at(-1)?.[0]?.items;
+    expect(items).not.toContainEqual(expect.objectContaining({ text: "Browser access for Agent" }));
+    expect(items).toContainEqual(expect.objectContaining({ text: "Browser engine" }));
     expect(recordAction()).toBeDefined();
     expect(document.querySelector('[role="menu"]')).toBeNull();
     await act(async () => {

@@ -20,10 +20,18 @@ use tokio::{
 const REQUEST_LIMIT: u64 = 64 * 1024;
 const MAX_CONNECTIONS: usize = 32;
 
-#[derive(Default)]
 pub(super) struct Permission {
     allowed: AtomicBool,
     epoch: watch::Sender<u64>,
+}
+
+impl Default for Permission {
+    fn default() -> Self {
+        Self {
+            allowed: AtomicBool::new(true),
+            epoch: watch::Sender::default(),
+        }
+    }
 }
 
 impl Permission {
@@ -39,6 +47,7 @@ impl Permission {
 
 #[derive(Clone)]
 struct Active {
+    used: Arc<AtomicBool>,
     id: uuid::Uuid,
     driver: Arc<Driver>,
     root: PathBuf,
@@ -146,12 +155,24 @@ impl Drop for Endpoint {
 impl Endpoint {
     pub(super) fn lease(&self, driver: Arc<Driver>, root: PathBuf) -> Lease {
         let id = uuid::Uuid::new_v4();
-        self.active.send_replace(Some(Active { id, driver, root }));
+        self.active.send_replace(Some(Active {
+            id,
+            driver,
+            root,
+            used: Arc::default(),
+        }));
         Lease {
             descriptor: self.descriptor.clone(),
             id,
             active: self.active.clone(),
         }
+    }
+
+    pub(super) fn in_use(&self) -> bool {
+        self.active
+            .borrow()
+            .as_ref()
+            .is_some_and(|turn| turn.used.load(Ordering::Acquire))
     }
 
     pub(super) fn revoke(&self) {
@@ -312,6 +333,8 @@ async fn dispatch(
     if !session.permission.allowed() {
         return tool_error("Device access is disabled for this conversation.");
     }
+    // Registering tools or starting an unrelated turn must not lock manual input.
+    active.used.store(true, Ordering::Release);
     let params = &request["params"];
     let name = params["name"].as_str().unwrap_or_default();
     let args = &params["arguments"];
@@ -577,6 +600,7 @@ mod tests {
     ) {
         let session = Session::default();
         let active = Active {
+            used: Arc::default(),
             id: uuid::Uuid::new_v4(),
             driver: Arc::new(Driver::new(agent_runtime::local_target())),
             root: ".".into(),
@@ -845,7 +869,7 @@ mod tests {
             dispatch(&session, &mut endpoint.active.subscribe(), &command).await["isError"],
             true
         );
-        session.permission.allow(true);
+        assert!(session.permission.allowed());
         let driver = Arc::new(Driver::new(agent_runtime::local_target()));
         session
             .execute(
@@ -862,6 +886,7 @@ mod tests {
             .await
             .unwrap();
         let lease = endpoint.lease(driver.clone(), ".".into());
+        assert!(!endpoint.in_use());
         session.manual(&driver, true, None).await.unwrap();
         assert_eq!(
             dispatch(&session, &mut endpoint.active.subscribe(), &command).await["isError"],
@@ -874,7 +899,9 @@ mod tests {
                 .get("isError")
                 .is_none()
         );
+        assert!(endpoint.in_use());
         drop(lease);
+        assert!(!endpoint.in_use());
         assert_eq!(
             dispatch(&session, &mut endpoint.active.subscribe(), &command).await["isError"],
             true

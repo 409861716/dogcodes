@@ -707,6 +707,21 @@ async fn core_phone_video(
 }
 
 #[tauri::command]
+async fn core_phone_tools(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, DesktopState>,
+    task_id: Option<TaskId>,
+    call: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    if let Some(task) = task_id {
+        review_window::require_task_window(window.label(), &task.to_string())?;
+    } else {
+        require_main_artifact_window(window.label())?;
+    }
+    state.core.phone_tools(call).await
+}
+
+#[tauri::command]
 async fn core_phone_use(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, DesktopState>,
@@ -1657,6 +1672,7 @@ pub fn run() {
             cef_install::core_cef_status,
             cef_install::core_cef_layout,
             core_browser_import,
+            core_phone_tools,
             core_phone_use,
             core_phone_watch,
             core_phone_video,
