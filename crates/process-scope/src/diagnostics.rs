@@ -16,6 +16,13 @@ pub fn install_process_diagnostics(recorder: fn(&str, &str)) {
     let _ = RECORDER.set(recorder);
 }
 
+/// One event outside any process launch. The detail must carry no secrets.
+pub fn record_diagnostic(event: &str, detail: &str) {
+    if let Some(recorder) = RECORDER.get() {
+        recorder(event, detail);
+    }
+}
+
 /// Records only recognized command words. Prompts, shell source, tokens and
 /// arbitrary positional arguments remain hidden even before file redaction.
 fn command_words(command: &Command) -> String {

@@ -70,7 +70,7 @@ function useBalanceOnly(read: BarItem[]): ReadonlySet<string> {
   return known.current;
 }
 
-/** One icon and number per agent in the picker, under the message box. */
+/** One icon and number per agent in the picker, in the window's status bar. */
 export function ComposerQuotaBar({ options, current, disabled, refreshing = false, lang, onSelect, onRefresh }: {
   options: QuotaBarOption[];
   current: ExecutorRef;
@@ -148,7 +148,7 @@ function QuotaHover({ option, lang, children }: { option: QuotaBarOption; lang: 
     onFocus={() => later(true, 0)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) later(false, 0); }}
     onKeyDown={event => { if (event.key === "Escape" && open) { event.stopPropagation(); setOpen(false); } }}>
     {children(open)}
-    {open && <FloatingPopover className="composer-quota-card" role="tooltip">
+    {open && <FloatingPopover className="composer-quota-card" role="tooltip" align="start">
       <header>
         <AgentIcon providerId={option.executor.providerId} size="small" />
         <b>{providerLabel(option.executor.providerId, lang)}</b>

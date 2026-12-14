@@ -145,7 +145,7 @@ describe("UiLanguage switching across international languages", () => {
     expect(element.querySelector(".conversation-search-row .sidebar-new-conversation")?.getAttribute("aria-label")).toBe("New conversation");
     expect(element.textContent).toContain("Agent Management");
     const navigation = element.querySelector(".sidebar-rail")!;
-    const entries = [...navigation.querySelectorAll("button")];
+    const entries = [...navigation.querySelectorAll(":scope > button")];
     expect(entries.map(button => button.textContent)).toEqual(["Conversations", "Agent Management", "Connect phone"]);
     expect(entries[0].getAttribute("aria-current")).toBe("page");
     expect(element.querySelector(".primary-nav")).toBeNull();

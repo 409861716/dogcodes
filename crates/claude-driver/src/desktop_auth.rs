@@ -238,27 +238,16 @@ impl Lease {
         if known.is_some() {
             return known;
         }
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(5))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .ok()?;
-        let response = client
-            .get(format!("{HOST}/api/oauth/profile"))
-            .bearer_auth(self.token.as_str())
-            .header("anthropic-beta", "oauth-2025-04-20")
-            .send()
-            .await
-            .ok()?;
-        if !response.status().is_success() {
-            return None;
-        }
-        let bytes = response.bytes().await.ok()?;
-        if bytes.len() > 256 * 1024 {
-            return None;
-        }
-        let value: Value = serde_json::from_slice(&bytes).ok()?;
-        let profile = parse_profile(&value, &self.account)?;
+        let profile = match self.fetch_profile().await {
+            Ok(profile) => profile,
+            Err(reason) => {
+                agent_runtime::record_diagnostic(
+                    "claude_desktop_profile_unavailable",
+                    &format!("reason={reason}"),
+                );
+                return None;
+            }
+        };
         let mut profiles = PROFILES.lock().expect("desktop profiles");
         if profiles.len() >= 16 {
             profiles.remove(0);
@@ -269,6 +258,46 @@ impl Lease {
             profile.clone(),
         ));
         Some(profile)
+    }
+}
+
+impl Lease {
+    async fn fetch_profile(&self) -> Result<driver_api::QuotaAccount, String> {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| "client")?;
+        let response = client
+            .get(format!("{HOST}/api/oauth/profile"))
+            .bearer_auth(self.token.as_str())
+            .header("anthropic-beta", "oauth-2025-04-20")
+            .send()
+            .await
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "timeout"
+                } else if error.is_connect() {
+                    "connect"
+                } else {
+                    "request"
+                }
+            })?;
+        if !response.status().is_success() {
+            return Err(format!("status_{}", response.status().as_u16()));
+        }
+        let bytes = response.bytes().await.map_err(|_| "body")?;
+        if bytes.len() > 256 * 1024 {
+            return Err("too_large".into());
+        }
+        let value: Value = serde_json::from_slice(&bytes).map_err(|_| "json")?;
+        parse_profile(&value, &self.account).ok_or_else(|| {
+            if value["account"]["uuid"].as_str() == Some(self.account.as_str()) {
+                "no_email".into()
+            } else {
+                "other_account".into()
+            }
+        })
     }
 }
 

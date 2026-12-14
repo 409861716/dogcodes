@@ -12,7 +12,7 @@ use tokio::{
     process::{Child, ChildStderr, ChildStdin, ChildStdout, Command},
 };
 mod diagnostics;
-pub use diagnostics::{ProcessDiagnostic, install_process_diagnostics};
+pub use diagnostics::{ProcessDiagnostic, install_process_diagnostics, record_diagnostic};
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

@@ -16,6 +16,19 @@ export function quotaBelongsTo(view: { providerId: string; installationId: strin
     && (view.accountId ?? null) === (executor.accountId ?? null);
 }
 
+/**
+ * Whom an agent's default login is signed in as. Its own quota reading says so best. Claude
+ * Code's default login may run on Claude Desktop's sign-in, which the CLI's `.claude.json`
+ * does not know, so for Claude only the reading names it; other agents' readings carry no
+ * account and their login files name the account they run as.
+ */
+export function defaultLoginEmail(providerId: string, reported: string | null | undefined,
+  logins: readonly { providerId: string; email: string | null }[] | undefined): string | null {
+  if (reported) return reported;
+  if (providerId === "claude-code") return null;
+  return logins?.find(login => login.providerId === providerId)?.email ?? null;
+}
+
 /** The backend resolves the user's command and returns one installation per Agent. */
 export function visibleAgentInstallations(installations: InstallationSummary[]): InstallationSummary[] {
   return installations.filter(installation => installation.providerId !== "fake");

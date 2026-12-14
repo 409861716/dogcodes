@@ -117,9 +117,10 @@ import { formatResetTime, formatProviderBalance, quotaScopeLabel, quotaPlanLabel
 import { createQuotaRefresh, type AgentRefreshProgress } from "./quotaRefresh";
 import { useLoadingVisibility } from "./useLoadingVisibility";
 import { accountQuotaReading, quotaShowsLastReading } from "./quotaFallback";
-import { currentAgentExecutor, readyAgentInstallations, installationsOnTarget, quotaBelongsTo, sameExecutor, executorKey as signInKey, visibleAgentInstallations } from "./agentOptions";
+import { currentAgentExecutor, defaultLoginEmail, readyAgentInstallations, installationsOnTarget, quotaBelongsTo, sameExecutor, executorKey as signInKey, visibleAgentInstallations } from "./agentOptions";
 import { accountName, useAgentAccounts } from "./agentAccounts";
 import { ComposerQuotaBar } from "./ComposerQuotaBar";
+import "./appStatusBar.css";
 import { ComposerVoiceInput } from "./ComposerVoiceInput";
 import { setQuotaDisplay, shownDetail, shownFigure, shownPercent, useQuotaDisplay, type QuotaDisplay } from "./quotaDisplay";
 
@@ -319,14 +320,14 @@ function PreferencesMenu({
   const quotaDisplay = useQuotaDisplay();
   const modifier = isMacPlatform() ? "⌘" : "Ctrl";
   const [position, setPosition] = useState<{ left: number; bottom: number; width: number; maxHeight: number } | null>(null);
-  // Float above the footer row in the document layer, never inside the footer itself.
+  // Float above the rail's gear in the document layer, wide enough for its rows.
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const anchor = anchorRef.current?.getBoundingClientRect();
       if (!anchor) return;
       const margin = 12;
-      const width = Math.min(Math.max(200, anchor.width), window.innerWidth - margin * 2);
+      const width = Math.min(Math.max(280 * scale / 100, anchor.width), window.innerWidth - margin * 2);
       const bottom = Math.max(margin, window.innerHeight - anchor.top + 6);
       setPosition({
         left: Math.max(margin, Math.min(anchor.left, window.innerWidth - width - margin)),
@@ -1043,11 +1044,9 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
       const executors: { executor: ExecutorRef; detail: string | null }[] = [];
       const accounts = readyAccounts(installation.installationId, installation.providerId);
       // With more than one account of this agent, every row names its own, the default login included.
-      // Prefer who the default login's own quota reading says it is: with Claude Desktop's
-      // sign-in that is the desktop account, which the CLI's config file does not know.
       const defaultExecutor = { providerId: installation.providerId, installationId: installation.installationId };
       const reportedEmail = quotaViews.find(view => quotaBelongsTo(view, defaultExecutor))?.quota?.account?.email;
-      const defaultDetail = accounts.length ? reportedEmail ?? agentAccounts.defaultLogins?.find(login => login.providerId === installation.providerId)?.email
+      const defaultDetail = accounts.length ? defaultLoginEmail(installation.providerId, reportedEmail, agentAccounts.defaultLogins)
         ?? t("agentUi.defaultAccount", undefined, resolvedLang) : null;
       if (ready.has(installation.installationId)) executors.push({ executor: { providerId: installation.providerId, installationId: installation.installationId }, detail: defaultDetail });
       for (const { account, executor } of accounts) executors.push({ executor, detail: accountName(account) ?? t("agentUi.unnamedAccount", undefined, resolvedLang) });
@@ -1502,6 +1501,39 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
               <SidebarNavIcon kind={icon} /><span className="sidebar-rail-label">{label}</span>
             </button>
           ))}
+          <div className="sidebar-preferences" ref={preferencesRef}>
+            <button
+              className="preferences-trigger"
+              data-tooltip={labels.title}
+              type="button"
+              aria-label={labels.open}
+              aria-keyshortcuts="Control+0 Meta+0"
+              aria-expanded={preferencesOpen}
+              onClick={() => {
+                setPreferencesOpen((open) => !open);
+                setPreferencesSection(null);
+              }}
+            >
+              <svg className="preferences-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
+            </button>
+            <PreferencesMenu
+              anchorRef={preferencesRef}
+              popoverRef={preferencesPopoverRef}
+              open={preferencesOpen}
+              section={preferencesSection}
+              language={uiLanguage}
+              theme={uiTheme}
+              scale={uiScale}
+              notifications={notifications}
+              onNotifications={setNotifications}
+              onToggle={(next) => setPreferencesSection((current) => current === next ? null : next)}
+              onSection={setPreferencesSection}
+              onLanguage={(next) => { setUiLanguage(next); setPreferencesOpen(false); setPreferencesSection(null); }}
+              onTheme={setUiTheme}
+              onQuotaDisplay={setQuotaDisplay}
+              onScale={action => setUiScale(current => adjustUiScale(current, action))}
+            />
+          </div>
         </nav>
         <div className="sidebar-panel">
         <ConversationSearch client={client} tasks={listedTasks} projects={snapshot.projects} shortcutKey={shortcutKey} onOpen={openSearchResult} onReveal={() => { if (sidebarCollapsed) toggleSidebar(); }}
@@ -1516,41 +1548,6 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
           activeReviewTasks={activeReviewTasks} selectionVisible={activeView === "conversation"} onDelete={client.deleteTask ? deleteHistoryTask : undefined}
           onRename={client.renameTask ? renameHistoryTask : undefined} onSelect={selectHistoryTask} attention={attention} />
         </ConversationSearch>
-        <div className="sidebar-preferences" ref={preferencesRef}>
-          <button
-            className="preferences-trigger"
-            data-tooltip={labels.title}
-            type="button"
-            aria-label={labels.open}
-            aria-keyshortcuts="Control+0 Meta+0"
-            aria-expanded={preferencesOpen}
-            onClick={() => {
-              setPreferencesOpen((open) => !open);
-              setPreferencesSection(null);
-            }}
-          >
-            <img className="brand-mark" src={appLogo} alt="" aria-hidden="true" draggable={false} />
-            <span className="brand-name">dog.codes</span>
-            <svg className="preferences-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
-          </button>
-          <PreferencesMenu
-            anchorRef={preferencesRef}
-            popoverRef={preferencesPopoverRef}
-            open={preferencesOpen}
-            section={preferencesSection}
-            language={uiLanguage}
-            theme={uiTheme}
-            scale={uiScale}
-            notifications={notifications}
-            onNotifications={setNotifications}
-            onToggle={(next) => setPreferencesSection((current) => current === next ? null : next)}
-            onSection={setPreferencesSection}
-            onLanguage={(next) => { setUiLanguage(next); setPreferencesOpen(false); setPreferencesSection(null); }}
-            onTheme={setUiTheme}
-            onQuotaDisplay={setQuotaDisplay}
-            onScale={action => setUiScale(current => adjustUiScale(current, action))}
-          />
-        </div>
         </div>
         </div>
       </aside>
@@ -1655,9 +1652,6 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
             />
             </form>
           </div>}
-          {!approvalPanel && <ComposerQuotaBar options={executorOptions} current={selectedTask.preferredExecutor}
-              disabled={Boolean(selectedTask.activePrimaryRun) || sending || creatingTask} refreshing={Boolean(agentRefreshProgress?.running)} lang={resolvedLang}
-              onSelect={(executor) => void switchAgent(executor)} onRefresh={() => refreshAgentStatus.current()} />}
         </div> : <>
 
           <div className="composer-dock">
@@ -1694,9 +1688,6 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
                 onCancel={() => void cancelActiveTurn()}
               />
             </form>}
-            {!approvalPanel && <ComposerQuotaBar options={executorOptions} current={selectedTask.preferredExecutor}
-              disabled={Boolean(selectedTask.activePrimaryRun) || sending || creatingTask} refreshing={Boolean(agentRefreshProgress?.running)} lang={resolvedLang}
-              onSelect={(executor) => void switchAgent(executor)} onRefresh={() => refreshAgentStatus.current()} />}
           </div>
         </>}
         <AttachmentUploadRecovery busy={sending} attachedIds={attachments.items.map(item => item.id)}/>
@@ -1752,6 +1743,12 @@ export function App({ client = defaultClient }: { client?: CoreClient } = {}) {
 
       </WorkspaceShell>
     </main>
+    {/* Window-wide status bar, VS Code style: every agent's remaining quota, at the left. */}
+    <footer className="app-status-bar">
+      <ComposerQuotaBar options={executorOptions} current={selectedTask.preferredExecutor}
+        disabled={Boolean(selectedTask.activePrimaryRun) || sending || creatingTask} refreshing={Boolean(agentRefreshProgress?.running)} lang={resolvedLang}
+        onSelect={(executor) => void switchAgent(executor)} onRefresh={() => refreshAgentStatus.current()} />
+    </footer>
     </I18nProvider>
   );
 }

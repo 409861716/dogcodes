@@ -11,7 +11,7 @@ mod target;
 pub use process_scope::ProcessOutput as ProcessStream;
 pub use process_scope::{
     OwnedChild, ProcessDiagnostic, ProcessFuture, ProcessInput, RemoteProcess, SpawnOptions,
-    install_process_diagnostics,
+    install_process_diagnostics, record_diagnostic,
 };
 pub use target::{
     ExecutionTarget, Pipe, ProcessRequest, SharedTarget, TargetCommand, TargetExecutable,

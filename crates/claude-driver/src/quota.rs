@@ -16,8 +16,8 @@ pub(super) struct Cache {
     pub(super) next_attempt: i64,
     snapshot: Option<QuotaSnapshot>,
     pub(super) failure: Option<&'static str>,
-    /// Who the last successful pull said this login is. Readings pushed by a running
-    /// session carry no account, so they borrow it instead of going unnamed.
+    /// Who the last successful pull said this login is, if it could tell. Readings pushed
+    /// by a running session carry no account, so they borrow it instead of going unnamed.
     pub(super) account: Option<driver_api::QuotaAccount>,
 }
 impl Cache {
@@ -61,9 +61,9 @@ impl Cache {
             .and_then(|value| parse_native(&value, now));
             match result {
                 Ok(snapshot) => {
-                    if snapshot.account.is_some() {
-                        self.account.clone_from(&snapshot.account);
-                    }
+                    // A pull that could not name its login leaves it unnamed: keeping the
+                    // previous name would put it on another account after a sign-in switch.
+                    self.account.clone_from(&snapshot.account);
                     self.snapshot = Some(snapshot);
                     self.failure = None;
                 }

@@ -10,7 +10,9 @@ describe("window chrome", () => {
     const shell = css.match(/\.app-shell\s*\{([^}]+)\}/)?.[1];
     expect(shell).not.toContain("zoom:");
     expect(shell).not.toContain("transform:");
-    expect(shell).toContain("height: 100vh");
+    // The shell fills the viewport above the window-wide status bar.
+    expect(shell).toContain("height: calc(100vh - var(--status-bar-height))");
+    expect(readSource("./appStatusBar.css")).toMatch(/:root\s*\{\s*--status-bar-height:/);
     expect(shell).toContain("width: 100%");
     expect(shell).not.toContain("var(--ui-scale)");
     expect(css).not.toMatch(/(?:^|[;{])\s*font-size:\s*\d+(?:\.\d+)?px/);

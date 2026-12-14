@@ -1,0 +1,23 @@
+/* A thin bar across the whole window foot, as in VS Code: the agents' quota sits at its left.
+   It grows with the interface scale, like the text and icons it holds. */
+:root { --status-bar-height: calc(24px * var(--ui-scale, 1)); }
+.app-status-bar {
+  box-sizing: border-box; height: var(--status-bar-height);
+  display: flex; align-items: center; min-width: 0; padding: 0 calc(8px * var(--ui-scale, 1)); overflow: hidden;
+  border-top: 1px solid #353533; color: #a3a39e; background: #292826;
+}
+@media (prefers-color-scheme: light) {
+  :where(:root:not([data-theme="dark"])) .app-status-bar { border-top-color: #dcdcd9; color: #6b6b67; background: #f0f0ef; }
+}
+:root[data-theme="light"] .app-status-bar { border-top-color: #dcdcd9; color: #6b6b67; background: #f0f0ef; }
+:root[data-theme="dark"] .app-status-bar { border-top-color: #353533; color: #a3a39e; background: #292826; }
+
+/* The quota row, compacted to the bar's height and kept on one line. */
+.app-status-bar > .composer-quota-bar {
+  flex-wrap: nowrap; justify-content: flex-start; gap: 0 2px; min-width: 0; margin: 0;
+  color: inherit; font-size: calc(12px * var(--ui-scale, 1)); line-height: 1;
+}
+.app-status-bar .composer-quota-caption { margin-right: 2px; padding-left: 2px; color: inherit; }
+.app-status-bar :is(.composer-quota-item, .composer-quota-refresh) { height: calc(20px * var(--ui-scale, 1)); gap: calc(4px * var(--ui-scale, 1)); padding: 0 calc(5px * var(--ui-scale, 1)); border-radius: 5px; }
+.app-status-bar .composer-quota-item .agent-icon.small { width: calc(14px * var(--ui-scale, 1)); height: calc(14px * var(--ui-scale, 1)); }
+.app-status-bar :is(.composer-quota-missing, .composer-quota-refresh) svg { width: calc(13px * var(--ui-scale, 1)); height: calc(13px * var(--ui-scale, 1)); }

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { InstallationSummary } from "@dogcodes/protocol";
-import { currentAgentExecutor, installationsForTask, visibleAgentInstallations, readyAgentInstallations, reviewAgentExecutors } from "./agentOptions";
+import { currentAgentExecutor, defaultLoginEmail, installationsForTask, visibleAgentInstallations, readyAgentInstallations, reviewAgentExecutors } from "./agentOptions";
 const installation = (providerId: string, installationId: string, status = "ready") => ({ providerId, installationId, status }) as InstallationSummary;
 it("uses the backend-selected installations and hides the internal driver", () => {
   const selected = [installation("claude-code", "ins_terminal"), installation("codex", "ins_codex", "broken"), installation("fake", "ins_fake")];
@@ -36,4 +36,12 @@ it("offers only the agents on the machine holding the conversation's project", (
   } as unknown as Parameters<typeof installationsForTask>[0];
   expect(installationsForTask(snapshot, "tsk_remote").map(item => item.installationId)).toEqual(["server"]);
   expect(installationsForTask(snapshot, "tsk_local").map(item => item.installationId)).toEqual(["here"]);
+});
+
+it("names Claude's default login only from its own reading, never the CLI's config file", () => {
+  const logins = [{ providerId: "claude-code", email: "cli@example.com" }, { providerId: "codex", email: "codex@example.com" }];
+  expect(defaultLoginEmail("claude-code", "desk@example.com", logins)).toBe("desk@example.com");
+  // Claude Desktop's sign-in may be someone else than .claude.json says.
+  expect(defaultLoginEmail("claude-code", null, logins)).toBeNull();
+  expect(defaultLoginEmail("codex", undefined, logins)).toBe("codex@example.com");
 });

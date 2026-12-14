@@ -1,4 +1,4 @@
-/* A quiet row of agent icons with their tightest remaining quota, under the message box. */
+/* A quiet row of agent icons with their tightest remaining quota, in the window's status bar. */
 .composer-quota-bar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
   gap: calc(2px * var(--ui-scale, 1)) calc(6px * var(--ui-scale, 1));
@@ -6,11 +6,6 @@
   color: var(--muted);
   font-size: calc(12.5px * var(--ui-scale, 1));
   font-variant-numeric: tabular-nums;
-}
-.welcome-stage > .composer-quota-bar { width: 100%; margin-top: calc(12px * var(--ui-scale, 1)); }
-.workspace .composer-dock > .composer-quota-bar {
-  width: min(var(--conversation-content-width), calc(100cqw - 2 * var(--conversation-inline-padding)));
-  margin-inline: max(var(--conversation-inline-padding), calc((100cqw - var(--conversation-content-width)) / 2));
 }
 .composer-quota-item,
 .composer-quota-refresh {
