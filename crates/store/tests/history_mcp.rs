@@ -21,6 +21,12 @@ impl AgentDriver for WaitingDriver {
     fn driver_version(&self) -> &'static str {
         "test"
     }
+    fn supports_browser_mcp(&self) -> bool {
+        false
+    }
+    fn supports_phone_mcp(&self) -> bool {
+        false
+    }
     async fn create_session(&self, request: SessionRequest) -> Result<SessionHandle, DriverError> {
         *self.mcp.lock().unwrap() = request.app_mcps;
         Ok(SessionHandle::new("fixture".into()))
