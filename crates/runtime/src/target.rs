@@ -223,6 +223,10 @@ pub async fn create_target_directory(target: &SharedTarget) -> io::Result<PathBu
 }
 
 pub async fn remove_target_directory(target: &SharedTarget, path: &Path) -> io::Result<()> {
+    // A local directory is on this machine. Remote hosts still remove through their shell.
+    if target.is_local() {
+        return std::fs::remove_dir_all(path);
+    }
     let mut command = TargetCommand::new(target.clone(), "/bin/sh");
     command
         .args([

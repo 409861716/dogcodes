@@ -5,11 +5,13 @@ import { AgentQuotaRing } from "./AgentQuotaRing";
 import type { QuotaSnapshotView } from "@dogcodes/protocol";
 
 let components: typeof import("./App");
+// App pulls in the whole desktop graph. A release run is already compiling and
+// collecting the rest of the suite, so the default 10s hook budget is too short.
 beforeAll(async () => {
   vi.stubGlobal("window", {});
   components = await import("./App");
   vi.unstubAllGlobals();
-});
+}, 60_000);
 
 const quota: NonNullable<QuotaSnapshotView["quota"]> = {
   windows: [{ id: "weekly", windowMinutes: 10080, usedPercent: null, resetsAtUnix: 1800000000 }],

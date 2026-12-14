@@ -36,7 +36,12 @@ impl AgentDriver for WaitingDriver {
         _: &SessionHandle,
         request: PromptRequest,
     ) -> Result<DriverEventStream, DriverError> {
-        assert_eq!(request.prompt, "literal user question");
+        // Computer, browser, and device leases may prefix instructions. The user's words stay intact.
+        assert!(
+            request.prompt.ends_with("literal user question"),
+            "user prompt was rewritten: {}",
+            request.prompt
+        );
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         *self.sink.lock().unwrap() = Some(tx);
         Ok(Box::pin(futures::stream::unfold(rx, |mut rx| async move {
